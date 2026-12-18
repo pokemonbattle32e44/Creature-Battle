@@ -32,6 +32,7 @@ import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import { getBiomeConfig, BIOMES, BIOME_ROTATION_ORDER, getNextBiome } from '../data/environments';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 
 interface MainMenuProps {
   leadPokemon: PokemonInstance;
@@ -90,6 +91,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
   battlesWon,
   pokemonCaught,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const activeIncenseItem = activeIncense ? ITEMS_DATABASE[activeIncense] : null;
   const hpPercent = Math.max(0, Math.min(100, Math.round((leadPokemon.currentHp / leadPokemon.maxHp) * 100)));
   const expPercent = Math.max(0, Math.min(100, Math.round(((leadPokemon.exp - Math.pow(leadPokemon.level, 3)) / (leadPokemon.expToNext - Math.pow(leadPokemon.level, 3))) * 100)));
@@ -298,9 +300,17 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           >
             <div className="absolute w-44 h-44 bg-gradient-to-tr from-emerald-500/20 to-teal-500/10 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500"></div>
             <img
-              src={leadPokemon.sprites.animatedFront || leadPokemon.sprites.front}
+              src={getPokemonDisplaySprite(leadPokemon, 'front', spriteStyle)}
               alt={leadPokemon.displayName}
+              data-pokemon-sprite="true"
               referrerPolicy="no-referrer"
+              onError={(e) => {
+                const target = e.currentTarget as HTMLImageElement;
+                const fallback = getPokemonFallbackSprite(leadPokemon, 'front', spriteStyle);
+                if (fallback && target.src !== fallback) {
+                  target.src = fallback;
+                }
+              }}
               className={`w-48 h-48 sm:w-56 sm:h-56 object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300 ${
                 leadPokemon.pokedexId === 0 || leadPokemon.name.toLowerCase() === 'missingno' ? 'missingno-pixel-glitch' : ''
               } ${

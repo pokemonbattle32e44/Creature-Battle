@@ -4,6 +4,7 @@ import { PokemonInstance, PokemonBaseData } from '../types/pokemon';
 import { fetchPokemonData } from '../utils/apiFetcher';
 import { createPokemonInstance } from '../utils/pokemonCalc';
 import { soundEngine } from '../utils/soundEngine';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 import confetti from 'canvas-confetti';
 
 interface EvolutionModalProps {
@@ -17,6 +18,7 @@ export const EvolutionModal: React.FC<EvolutionModalProps> = ({
   onCompleteEvolution,
   onCancelEvolution,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [targetBaseData, setTargetBaseData] = useState<PokemonBaseData | null>(null);
   const [stage, setStage] = useState<'intro' | 'glowing' | 'done'>('intro');
 
@@ -85,8 +87,17 @@ export const EvolutionModal: React.FC<EvolutionModalProps> = ({
 
             <div className="py-6 flex justify-center items-center">
               <img
-                src={pokemon.sprites.artwork || pokemon.sprites.front}
+                src={getPokemonDisplaySprite(pokemon, 'artwork', spriteStyle)}
                 alt={pokemon.displayName}
+                data-pokemon-sprite="true"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const fallback = getPokemonFallbackSprite(pokemon, 'artwork', spriteStyle);
+                  if (fallback && target.src !== fallback) {
+                    target.src = fallback;
+                  }
+                }}
                 className="w-40 h-40 object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.5)] animate-pulse"
               />
             </div>
@@ -116,8 +127,10 @@ export const EvolutionModal: React.FC<EvolutionModalProps> = ({
             <div className="relative flex justify-center items-center my-6">
               <div className="absolute w-44 h-44 bg-white/30 rounded-full blur-2xl animate-ping"></div>
               <img
-                src={pokemon.sprites.front}
+                src={getPokemonFallbackSprite(pokemon, 'front', spriteStyle) || pokemon.sprites.front}
                 alt={pokemon.displayName}
+                data-pokemon-sprite="true"
+                referrerPolicy="no-referrer"
                 className="w-44 h-44 object-contain brightness-200 animate-spin transition-all duration-1000"
               />
             </div>
@@ -135,8 +148,17 @@ export const EvolutionModal: React.FC<EvolutionModalProps> = ({
 
             <div className="py-4 flex justify-center items-center">
               <img
-                src={targetBaseData.sprites.artwork || targetBaseData.sprites.front}
+                src={getPokemonDisplaySprite(targetBaseData, 'artwork', spriteStyle)}
                 alt={targetBaseData.displayName}
+                data-pokemon-sprite="true"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const fallback = getPokemonFallbackSprite(targetBaseData, 'artwork', spriteStyle);
+                  if (fallback && target.src !== fallback) {
+                    target.src = fallback;
+                  }
+                }}
                 className="w-48 h-48 object-contain drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] animate-bounce"
               />
             </div>

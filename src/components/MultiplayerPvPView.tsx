@@ -23,6 +23,7 @@ import { doc, onSnapshot, setDoc, updateDoc, deleteDoc, collection } from 'fireb
 import { soundEngine } from '../utils/soundEngine';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 import { calculateDamage, getEffectiveStat, normalizePokemonInstance } from '../utils/pokemonCalc';
 import { getPokemonSpriteStyle } from '../data/startersAndPokemon';
 import { RarityBadge } from './RarityBadge';
@@ -63,6 +64,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
   onUpdateProfile,
   onBack,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [lobbyTab, setLobbyTab] = useState<'public' | 'create' | 'code'>('public');
   const [battleCode, setBattleCode] = useState('');
   const [createIsPrivate, setCreateIsPrivate] = useState(false);
@@ -906,9 +908,17 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-emerald-950 to-teal-950 border border-emerald-500/30 shadow-lg opacity-90 blur-[1px]"></div>
                   <img
-                    src={opponentActivePkmn.sprites?.animatedFront || opponentActivePkmn.sprites?.front || ''}
+                    src={getPokemonDisplaySprite(opponentActivePkmn, 'front', spriteStyle)}
                     alt={opponentActivePkmn.displayName}
+                    data-pokemon-sprite="true"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const target = e.currentTarget as HTMLImageElement;
+                      const fallback = getPokemonFallbackSprite(opponentActivePkmn, 'front', spriteStyle);
+                      if (fallback && target.src !== fallback) {
+                        target.src = fallback;
+                      }
+                    }}
                     style={getPokemonSpriteStyle(opponentActivePkmn)}
                     className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 transition-all duration-300 animate-intro-enemy ${
                       attackerLunge === 'opponent' ? 'animate-lunge-enemy' : ''
@@ -937,9 +947,20 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-teal-950 to-emerald-950 border border-teal-500/30 shadow-lg opacity-90 blur-[1px]"></div>
                   <img
-                    src={myActivePkmn.sprites?.animatedBack || myActivePkmn.sprites?.back || myActivePkmn.sprites?.front || ''}
+                    src={getPokemonDisplaySprite(myActivePkmn, 'back', spriteStyle)}
                     alt={myActivePkmn.displayName}
+                    data-pokemon-sprite="true"
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const target = e.currentTarget as HTMLImageElement;
+                      const fallback = getPokemonFallbackSprite(myActivePkmn, 'back', spriteStyle);
+                      const frontFallback = getPokemonFallbackSprite(myActivePkmn, 'front', spriteStyle);
+                      if (fallback && target.src !== fallback) {
+                        target.src = fallback;
+                      } else if (frontFallback && target.src !== frontFallback) {
+                        target.src = frontFallback;
+                      }
+                    }}
                     style={getPokemonSpriteStyle(myActivePkmn)}
                     className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 scale-110 transition-all duration-300 animate-intro-player ${
                       attackerLunge === 'player' ? 'animate-lunge-player' : ''
@@ -1145,6 +1166,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                       <img
                         src={pkmn.sprites.front}
                         alt={pkmn.displayName}
+                        data-pokemon-sprite="true"
                         referrerPolicy="no-referrer"
                         className="w-10 h-10 object-contain"
                       />

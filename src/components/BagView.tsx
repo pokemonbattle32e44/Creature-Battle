@@ -343,7 +343,7 @@ export const BagView: React.FC<BagViewProps> = ({
                       className="w-full bg-slate-950 border border-slate-800 p-2.5 rounded-xl flex items-center justify-between transition-all"
                     >
                       <div className="flex items-center gap-3">
-                        <img src={pkmn.sprites.front} alt={pkmn.displayName} referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
+                        <img src={pkmn.sprites.front} alt={pkmn.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
                         <div className="text-left">
                           <div className="font-bold text-xs text-white capitalize flex items-center gap-1.5">
                             <span>{pkmn.isShiny ? `✨ ${pkmn.displayName}` : pkmn.displayName}</span>

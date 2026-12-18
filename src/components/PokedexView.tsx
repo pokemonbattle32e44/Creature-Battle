@@ -7,6 +7,7 @@ import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { getMove } from '../data/movesData';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 
 interface PokedexViewProps {
   pokedexSeen: number[];
@@ -19,6 +20,7 @@ export const PokedexView: React.FC<PokedexViewProps> = ({
   pokedexCaught,
   onBack,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'caught' | 'seen' | 'unknown'>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
@@ -246,6 +248,7 @@ export const PokedexView: React.FC<PokedexViewProps> = ({
                           : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pkmn.id}.png`
                       }
                       alt={pkmn.displayName}
+                      data-pokemon-sprite="true"
                       referrerPolicy="no-referrer"
                       className={`w-full h-full object-contain ${
                         !isCaught && isSeen ? 'brightness-0 opacity-40 blur-[0.5px]' : ''
@@ -351,9 +354,17 @@ export const PokedexView: React.FC<PokedexViewProps> = ({
             {/* Main Sprite */}
             <div className="w-40 h-40 my-3 relative flex items-center justify-center">
               <img
-                src={selectedPokemon.sprites.artwork || selectedPokemon.sprites.front}
+                src={getPokemonDisplaySprite(selectedPokemon, 'artwork', spriteStyle)}
                 alt={selectedPokemon.displayName}
+                data-pokemon-sprite="true"
                 referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const fallback = getPokemonFallbackSprite(selectedPokemon, 'artwork', spriteStyle);
+                  if (fallback && target.src !== fallback) {
+                    target.src = fallback;
+                  }
+                }}
                 className="w-full h-full object-contain drop-shadow-[0_10px_20px_rgba(0,0,0,0.5)]"
               />
             </div>

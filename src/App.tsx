@@ -37,6 +37,7 @@ import { fetchPokemonData } from './utils/apiFetcher';
 import { STARTERS_AND_POKEMON_DATABASE } from './data/startersAndPokemon';
 import { getNextBiome } from './data/environments';
 import { soundEngine } from './utils/soundEngine';
+import { SpriteStyle, SpriteStyleProvider } from './utils/spriteStyle';
 import {
   onAuthChange,
   getUserCloudData,
@@ -123,6 +124,11 @@ export default function App() {
   // Theme State (Dark / Light)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     return (localStorage.getItem('arena_theme') as 'dark' | 'light') || 'dark';
+  });
+
+  // Sprite Style State (Modern / Pixel)
+  const [spriteStyle, setSpriteStyle] = useState<SpriteStyle>(() => {
+    return (localStorage.getItem('arena_sprite_style') as SpriteStyle) || 'modern';
   });
 
   // Listen to Firebase Auth
@@ -222,6 +228,15 @@ export default function App() {
       document.documentElement.classList.remove('light-mode');
     }
   }, [theme]);
+
+  useEffect(() => {
+    localStorage.setItem('arena_sprite_style', spriteStyle);
+    if (spriteStyle === 'pixel') {
+      document.documentElement.classList.add('pixel-sprites');
+    } else {
+      document.documentElement.classList.remove('pixel-sprites');
+    }
+  }, [spriteStyle]);
 
   // Online Presence Heartbeat (Every 30s)
   useEffect(() => {
@@ -816,7 +831,8 @@ export default function App() {
   };
 
   return (
-    <div className={`min-h-screen bg-slate-950 text-slate-100 font-sans antialiased ${theme === 'light' ? 'light-mode' : ''}`}>
+    <SpriteStyleProvider value={{ spriteStyle, setSpriteStyle }}>
+    <div className={`min-h-screen bg-slate-950 text-slate-100 font-sans antialiased ${theme === 'light' ? 'light-mode' : ''} ${spriteStyle === 'pixel' ? 'pixel-sprites' : ''}`}>
       
       {/* Starter Select Screen */}
       {currentView === 'starter_select' && (
@@ -1091,7 +1107,7 @@ export default function App() {
         />
       )}
 
-      {/* Settings Modal (Modo Claro & Áudio) */}
+      {/* Settings Modal (Tema, Sprites & Áudio) */}
       {isSettingsOpen && (
         <SettingsModal
           theme={theme}
@@ -1099,10 +1115,16 @@ export default function App() {
             setTheme(newTheme);
             localStorage.setItem('arena_theme', newTheme);
           }}
+          spriteStyle={spriteStyle}
+          onToggleSpriteStyle={(newStyle) => {
+            setSpriteStyle(newStyle);
+            localStorage.setItem('arena_sprite_style', newStyle);
+          }}
           onClose={() => setIsSettingsOpen(false)}
         />
       )}
 
     </div>
+    </SpriteStyleProvider>
   );
 }

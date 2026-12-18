@@ -5,6 +5,7 @@ import { fetchPokemonData } from '../utils/apiFetcher';
 import { NATIONAL_POKEDEX_INDEX, NationalPokedexEntry } from '../data/nationalPokedex';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { soundEngine } from '../utils/soundEngine';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 
 interface StarterSelectModalProps {
   onSelectStarter: (pokemonData: PokemonBaseData) => void;
@@ -33,6 +34,7 @@ const OFFICIAL_STARTERS_AND_PIKACHU_IDS = new Set([
 ]);
 
 export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelectStarter }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedGen, setSelectedGen] = useState<number | 'all'>('all');
   const [selectedStarter, setSelectedStarter] = useState<PokemonBaseData | null>(null);
@@ -172,6 +174,8 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
                     <img
                       src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pkmn.id}.png`}
                       alt={pkmn.displayName}
+                      data-pokemon-sprite="true"
+                      referrerPolicy="no-referrer"
                       className="w-14 h-14 object-contain my-1 group-hover:scale-110 transition-transform duration-200"
                       loading="lazy"
                     />
@@ -226,8 +230,17 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
                   <div className="relative py-2 flex justify-center items-center">
                     <div className="absolute w-28 h-28 bg-emerald-500/10 rounded-full blur-xl pointer-events-none"></div>
                     <img
-                      src={selectedStarter.sprites.artwork || selectedStarter.sprites.animatedFront || selectedStarter.sprites.front}
+                      src={getPokemonDisplaySprite(selectedStarter, 'artwork', spriteStyle)}
                       alt={selectedStarter.displayName}
+                      data-pokemon-sprite="true"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget as HTMLImageElement;
+                        const fallback = getPokemonFallbackSprite(selectedStarter, 'artwork', spriteStyle);
+                        if (fallback && target.src !== fallback) {
+                          target.src = fallback;
+                        }
+                      }}
                       className="w-28 h-28 object-contain relative z-10 drop-shadow-[0_10px_15px_rgba(0,0,0,0.5)]"
                     />
                   </div>

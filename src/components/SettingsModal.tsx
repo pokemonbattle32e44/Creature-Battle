@@ -1,19 +1,25 @@
 import React from 'react';
-import { Settings, Sun, Moon, Volume2, VolumeX, X, Shield, Smartphone, Info, Check } from 'lucide-react';
+import { Settings, Sun, Moon, Volume2, X, Info, Check, Sparkles, Grid } from 'lucide-react';
 import { soundEngine } from '../utils/soundEngine';
+import { SpriteStyle } from '../utils/spriteStyle';
 
 interface SettingsModalProps {
   theme: 'dark' | 'light';
   onToggleTheme: (theme: 'dark' | 'light') => void;
+  spriteStyle: SpriteStyle;
+  onToggleSpriteStyle: (style: SpriteStyle) => void;
   onClose: () => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   theme,
   onToggleTheme,
+  spriteStyle,
+  onToggleSpriteStyle,
   onClose,
 }) => {
   const isDark = theme === 'dark';
+  const isPixel = spriteStyle === 'pixel';
 
   return (
     <div className="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-50 flex items-center justify-center p-4">
@@ -88,6 +94,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <p className="text-[11px] text-slate-500 mt-2">
               Alterne entre o tema noturno cibernético e o tema claro de alta nitidez.
+            </p>
+          </div>
+
+          {/* Sprite Style Option (Moderno vs Pixelado) */}
+          <div className="p-3.5 rounded-2xl bg-slate-950 border border-slate-800">
+            <div className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5 flex items-center gap-2">
+              {isPixel ? <Grid className="w-4 h-4 text-emerald-400" /> : <Sparkles className="w-4 h-4 text-sky-400" />}
+              Estilo dos Sprites
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onToggleSpriteStyle('modern');
+                }}
+                className={`flex items-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                  !isPixel
+                    ? 'bg-sky-500/15 border-sky-500 text-sky-300 shadow-md'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800/60'
+                }`}
+              >
+                <img
+                  src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/25.gif"
+                  alt="Pikachu moderno"
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 object-contain shrink-0"
+                  style={{ imageRendering: 'auto' }}
+                />
+                <span>Moderno</span>
+                {!isPixel && <Check className="w-3.5 h-3.5 text-sky-400 ml-auto shrink-0" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  onToggleSpriteStyle('pixel');
+                }}
+                className={`flex items-center gap-2 py-2 px-3 rounded-xl border text-xs font-bold transition-all ${
+                  isPixel
+                    ? 'bg-emerald-500/15 border-emerald-500 text-emerald-300 shadow-md'
+                    : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:bg-slate-800/60'
+                }`}
+              >
+                <img
+                  src="https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/25.png"
+                  alt="Pikachu pixelado"
+                  referrerPolicy="no-referrer"
+                  className="w-7 h-7 object-contain shrink-0"
+                  style={{ imageRendering: 'pixelated' }}
+                />
+                <span>Pixelado</span>
+                {isPixel && <Check className="w-3.5 h-3.5 text-emerald-400 ml-auto shrink-0" />}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 mt-2">
+              Escolha entre sprites modernos ou a versão retrô pixelada em todo o jogo.
             </p>
           </div>
 

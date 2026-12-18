@@ -17,6 +17,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { PokemonInstance, Move, Item, StatusAilment, WeatherType, BiomeType, GameEvent } from '../types/pokemon';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 import {
   calculateDamage,
   calculateCatchRate,
@@ -65,6 +66,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   onWinBattle,
   onRunAway,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   // Battle state
   const [team, setTeam] = useState<PokemonInstance[]>(playerTeam);
   const [activePlayerIndex, setActivePlayerIndex] = useState(0);
@@ -1288,13 +1290,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
             )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
             <img
-              src={enemy.sprites.animatedFront || enemy.sprites.front}
+              src={getPokemonDisplaySprite(enemy, 'front', spriteStyle)}
               alt={enemy.displayName}
+              data-pokemon-sprite="true"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 const target = e.currentTarget as HTMLImageElement;
-                if (target.src !== enemy.sprites.front && enemy.sprites.front) {
-                  target.src = enemy.sprites.front;
+                const fallback = getPokemonFallbackSprite(enemy, 'front', spriteStyle);
+                if (fallback && target.src !== fallback) {
+                  target.src = fallback;
                 }
               }}
               className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 transition-all duration-300 ${
@@ -1359,13 +1363,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
             )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
             <img
-              src={activePlayer.sprites.animatedBack || activePlayer.sprites.back || activePlayer.sprites.front}
+              src={getPokemonDisplaySprite(activePlayer, 'back', spriteStyle)}
               alt={activePlayer.displayName}
+              data-pokemon-sprite="true"
               referrerPolicy="no-referrer"
               onError={(e) => {
                 const target = e.currentTarget as HTMLImageElement;
-                if (target.src !== activePlayer.sprites.front && activePlayer.sprites.front) {
-                  target.src = activePlayer.sprites.front;
+                const fallback = getPokemonFallbackSprite(activePlayer, 'back', spriteStyle);
+                const frontFallback = getPokemonFallbackSprite(activePlayer, 'front', spriteStyle);
+                if (fallback && target.src !== fallback) {
+                  target.src = fallback;
+                } else if (frontFallback && target.src !== frontFallback) {
+                  target.src = frontFallback;
                 }
               }}
               className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 scale-110 transition-all duration-300 ${
@@ -1743,7 +1752,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         : 'bg-slate-800 border-slate-700 hover:border-indigo-500 active:scale-95'
                     }`}
                   >
-                    <img src={pkmn.sprites.front} alt={pkmn.displayName} className="w-10 h-10 object-contain" />
+                    <img src={pkmn.sprites.front} alt={pkmn.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
                     <div>
                       <div className="text-xs font-bold text-white capitalize">{pkmn.displayName}</div>
                       <div className="text-[10px] font-mono text-slate-400">

@@ -6,6 +6,7 @@ import { getMove } from '../data/movesData';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import { getPokemonSpriteStyle } from '../data/startersAndPokemon';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 
 interface TeamViewProps {
   playerTeam: PokemonInstance[];
@@ -20,6 +21,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   onUpdateTeamAndBox,
   onBack,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [activeTab, setActiveTab] = useState<'team' | 'box'>('team');
   const [selectedBoxIndex, setSelectedBoxIndex] = useState(0); // Box 1 to 5
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -153,6 +155,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       <img
                         src={pkmn.sprites?.front || ''}
                         alt={pkmn.displayName}
+                        data-pokemon-sprite="true"
                         referrerPolicy="no-referrer"
                         style={getPokemonSpriteStyle(pkmn)}
                         className="w-12 h-12 object-contain"
@@ -252,9 +255,17 @@ export const TeamView: React.FC<TeamViewProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center mb-4">
                     <div className="flex justify-center bg-slate-950 p-4 rounded-xl border border-slate-800 relative">
                       <img
-                        src={selectedPokemon.sprites?.artwork || selectedPokemon.sprites?.animatedFront || selectedPokemon.sprites?.front || ''}
+                        src={getPokemonDisplaySprite(selectedPokemon, 'artwork', spriteStyle)}
                         alt={selectedPokemon.displayName}
+                        data-pokemon-sprite="true"
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget as HTMLImageElement;
+                          const fallback = getPokemonFallbackSprite(selectedPokemon, 'artwork', spriteStyle);
+                          if (fallback && target.src !== fallback) {
+                            target.src = fallback;
+                          }
+                        }}
                         style={getPokemonSpriteStyle(selectedPokemon)}
                         className="w-32 h-32 object-contain"
                       />
@@ -381,7 +392,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                             : 'bg-slate-950 border-slate-800 hover:border-slate-700'
                         }`}
                       >
-                        <img src={pkmn.sprites?.front || ''} alt={pkmn.displayName} referrerPolicy="no-referrer" style={getPokemonSpriteStyle(pkmn)} className="w-10 h-10 object-contain" />
+                        <img src={pkmn.sprites?.front || ''} alt={pkmn.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" style={getPokemonSpriteStyle(pkmn)} className="w-10 h-10 object-contain" />
                         <span className="text-[10px] font-bold text-white truncate w-full text-center">{pkmn.displayName}</span>
                         <span className="text-[9px] text-slate-400 font-mono">Nv.{pkmn.level}</span>
                       </button>
@@ -400,7 +411,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
                 {selectedPokemon ? (
                   <div className="space-y-4">
                     <div className="flex items-center gap-4 border-b border-slate-800 pb-3">
-                      <img src={selectedPokemon.sprites?.front || ''} alt={selectedPokemon.displayName} referrerPolicy="no-referrer" style={getPokemonSpriteStyle(selectedPokemon)} className="w-16 h-16 object-contain bg-slate-950 rounded-2xl border border-slate-800" />
+                      <img src={selectedPokemon.sprites?.front || ''} alt={selectedPokemon.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" style={getPokemonSpriteStyle(selectedPokemon)} className="w-16 h-16 object-contain bg-slate-950 rounded-2xl border border-slate-800" />
                       <div>
                         <h3 className="text-lg font-black text-white capitalize">{selectedPokemon.displayName}</h3>
                         <p className="text-xs text-slate-400 font-mono">Nível {selectedPokemon.level}</p>

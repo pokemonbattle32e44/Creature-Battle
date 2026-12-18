@@ -240,5 +240,12 @@
   color: #64748b !important;
 }
 
+/* Pixelated (Retro) Sprite Mode */
+.pixel-sprites img[data-pokemon-sprite="true"],
+.pixel-sprites img[src*="sprites/pokemon/"] {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 
 
