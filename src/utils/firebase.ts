@@ -298,7 +298,7 @@ export async function fetchAllEvents(): Promise<GameEvent[]> {
     const snap = await getDocs(eventsRef);
     const list: GameEvent[] = [];
     snap.forEach((d) => {
-      list.push({ id: d.id, ...(d.data() as Omit<GameEvent, 'id'>) });
+      list.push({ ...(d.data() as Omit<GameEvent, 'id'>), id: d.id });
     });
     return list;
   } catch (e) {
@@ -323,8 +323,8 @@ export function subscribeToEvents(callback: (events: GameEvent[]) => void) {
           if (data.endDate && now > data.endDate) isActive = false;
 
           list.push({
-            id: d.id,
             ...data,
+            id: d.id,
             active: isActive,
           });
         });
@@ -471,7 +471,7 @@ export async function fetchMissions(): Promise<GameMission[]> {
     const snap = await getDocs(missionsRef);
     const list: GameMission[] = [];
     snap.forEach((d) => {
-      list.push({ id: d.id, ...(d.data() as Omit<GameMission, 'id'>) });
+      list.push({ ...(d.data() as Omit<GameMission, 'id'>), id: d.id });
     });
     return list;
   } catch (e) {
@@ -488,7 +488,7 @@ export function subscribeMissions(callback: (missions: GameMission[]) => void) {
       (snap) => {
         const list: GameMission[] = [];
         snap.forEach((d) => {
-          list.push({ id: d.id, ...(d.data() as Omit<GameMission, 'id'>) });
+          list.push({ ...(d.data() as Omit<GameMission, 'id'>), id: d.id });
         });
         callback(list);
       },

@@ -266,8 +266,12 @@ export const PokedexView: React.FC<PokedexViewProps> = ({
                   </span>
                   {(isCaught || isSeen) && (
                     <RarityBadge
+                      pokedexId={pkmn.id}
                       isRestricted={pkmn.isRestricted}
                       isPseudoLegendary={pkmn.isPseudoLegendary}
+                      isMythical={pkmn.isMythical}
+                      isUltraBeast={pkmn.isUltraBeast}
+                      isParadox={pkmn.isParadox}
                       size="sm"
                     />
                   )}
@@ -322,8 +326,12 @@ export const PokedexView: React.FC<PokedexViewProps> = ({
                 {selectedPokemon.displayName}
               </h3>
               <RarityBadge
+                pokedexId={selectedPokemon.id}
                 isRestricted={selectedPokemon.isRestricted}
-                isPseudoLegendary={(selectedPokemon as any).isPseudoLegendary}
+                isPseudoLegendary={selectedPokemon.isPseudoLegendary}
+                isMythical={selectedPokemon.isMythical}
+                isUltraBeast={selectedPokemon.isUltraBeast}
+                isParadox={selectedPokemon.isParadox}
                 size="md"
               />
             </div>

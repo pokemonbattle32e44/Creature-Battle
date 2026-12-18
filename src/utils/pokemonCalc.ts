@@ -14,6 +14,7 @@ import {
 import { getMove, MOVES_DATABASE } from '../data/movesData';
 import { getTypeEffectiveness } from '../data/typeChart';
 import { STARTERS_AND_POKEMON_DATABASE, getSpriteUrls } from '../data/startersAndPokemon';
+import { getPokemonClassification } from '../data/nationalPokedex';
 
 // Official 25 Pokémon Natures Table (+10% / -10%)
 export const NATURES_TABLE: Record<
@@ -312,8 +313,24 @@ export function createPokemonInstance(
     ability: baseData.abilities[0] || 'Overgrow',
     sprites,
     isShiny,
-    isPseudoLegendary: (baseData as any).isPseudoLegendary ?? false,
-    isRestricted: baseData.isRestricted ?? false,
+    ...(baseData.id >= 1 && baseData.id <= 1025
+      ? (() => {
+          const cls = getPokemonClassification(baseData.id);
+          return {
+            isPseudoLegendary: cls.isPseudoLegendary,
+            isRestricted: cls.isRestricted,
+            isMythical: cls.isMythical,
+            isUltraBeast: cls.isUltraBeast,
+            isParadox: cls.isParadox,
+          };
+        })()
+      : {
+          isPseudoLegendary: !!baseData.isPseudoLegendary,
+          isRestricted: !!baseData.isRestricted,
+          isMythical: !!baseData.isMythical,
+          isUltraBeast: !!baseData.isUltraBeast,
+          isParadox: !!baseData.isParadox,
+        }),
     evolution: baseData.evolution,
     nature,
     ivs,
@@ -387,8 +404,24 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     ability: pkmn.ability || baseData?.abilities?.[0] || 'Overgrow',
     sprites: sprites,
     isShiny: !!pkmn.isShiny,
-    isPseudoLegendary: !!pkmn.isPseudoLegendary,
-    isRestricted: !!pkmn.isRestricted,
+    ...(id >= 1 && id <= 1025
+      ? (() => {
+          const cls = getPokemonClassification(id);
+          return {
+            isPseudoLegendary: cls.isPseudoLegendary,
+            isRestricted: cls.isRestricted,
+            isMythical: cls.isMythical,
+            isUltraBeast: cls.isUltraBeast,
+            isParadox: cls.isParadox,
+          };
+        })()
+      : {
+          isPseudoLegendary: !!pkmn.isPseudoLegendary,
+          isRestricted: !!pkmn.isRestricted,
+          isMythical: !!pkmn.isMythical,
+          isUltraBeast: !!pkmn.isUltraBeast,
+          isParadox: !!pkmn.isParadox,
+        }),
     evolution: pkmn.evolution || baseData?.evolution,
     nature,
     ivs,

@@ -163,8 +163,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
                             {pkmn.displayName}
                           </span>
                           <RarityBadge
+                            pokedexId={pkmn.pokedexId}
                             isRestricted={pkmn.isRestricted}
                             isPseudoLegendary={pkmn.isPseudoLegendary}
+                            isMythical={pkmn.isMythical}
+                            isUltraBeast={pkmn.isUltraBeast}
+                            isParadox={pkmn.isParadox}
                             isShiny={pkmn.isShiny}
                             size="sm"
                           />
@@ -224,8 +228,12 @@ export const TeamView: React.FC<TeamViewProps> = ({
                           {selectedPokemon.displayName}
                         </h2>
                         <RarityBadge
+                          pokedexId={selectedPokemon.pokedexId}
                           isRestricted={selectedPokemon.isRestricted}
                           isPseudoLegendary={selectedPokemon.isPseudoLegendary}
+                          isMythical={selectedPokemon.isMythical}
+                          isUltraBeast={selectedPokemon.isUltraBeast}
+                          isParadox={selectedPokemon.isParadox}
                           isShiny={selectedPokemon.isShiny}
                           size="md"
                         />

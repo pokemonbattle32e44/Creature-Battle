@@ -260,8 +260,12 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 {leadPokemon.displayName}
               </h2>
               <RarityBadge
+                pokedexId={leadPokemon.pokedexId}
                 isRestricted={leadPokemon.isRestricted}
                 isPseudoLegendary={leadPokemon.isPseudoLegendary}
+                isMythical={leadPokemon.isMythical}
+                isUltraBeast={leadPokemon.isUltraBeast}
+                isParadox={leadPokemon.isParadox}
                 isShiny={leadPokemon.isShiny}
                 size="md"
               />

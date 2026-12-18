@@ -125,7 +125,12 @@ export interface PokemonBaseData {
   };
   abilities: string[];
   isStage1Basic: boolean;
-  isRestricted: boolean; // Legendary, Mythical, Ultra Beast, Paradox, Pseudo-legendary
+  isRestricted: boolean; // Officially Legendary or Mythical only (not Pseudo, Ultra Beast, or Paradox)
+  isMythical?: boolean;
+  isPseudoLegendary?: boolean;
+  isUltraBeast?: boolean;
+  isParadox?: boolean;
+  minSpawnLevel?: number; // Minimum level required to encounter this evolved species in the wild
   isFinalEvolution: boolean;
   evolution?: {
     minLevel?: number;
@@ -263,6 +268,9 @@ export interface PokemonInstance {
   isShiny?: boolean;
   isPseudoLegendary?: boolean;
   isRestricted?: boolean;
+  isMythical?: boolean;
+  isUltraBeast?: boolean;
+  isParadox?: boolean;
   evolution?: {
     minLevel?: number;
     item?: string;

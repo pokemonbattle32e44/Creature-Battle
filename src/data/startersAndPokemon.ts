@@ -1141,24 +1141,24 @@ export const STARTERS_AND_POKEMON_DATABASE: Record<number, PokemonBaseData> = {
   },
 };
 
-// List of Restricted Species IDs (Legendaries, Mythicals, Ultra Beasts, Paradox, Pseudos)
+// List of Restricted Species IDs (Official Legendaries & Mythicals ONLY — NOT Pseudo-Legendaries, Ultra Beasts, or Paradox)
 export const RESTRICTED_SPECIES_IDS = new Set([
-  // Gen 1 Pseudos & Legendaries
-  144, 145, 146, 147, 148, 149, 150, 151,
-  // Gen 2 Pseudos & Legendaries
-  243, 244, 245, 246, 247, 248, 249, 250, 251,
-  // Gen 3 Pseudos & Legendaries
-  371, 372, 373, 374, 375, 376, 377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
-  // Gen 4 Pseudos & Legendaries
-  443, 444, 445, 480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493, 494,
-  // Gen 5 Pseudos & Legendaries
-  633, 634, 635, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649,
-  // Gen 6 Pseudos & Legendaries
-  704, 705, 706, 716, 717, 718, 719, 720, 721,
-  // Gen 7 Pseudos, Legendaries, UBs
-  782, 783, 784, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809,
-  // Gen 8 Pseudos & Legendaries
-  885, 886, 887, 888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898,
-  // Gen 9 Pseudos, Legendaries, Paradox
-  996, 997, 998, 984, 985, 986, 987, 988, 989, 990, 991, 992, 993, 994, 995, 1001, 1002, 1003, 1004, 1007, 1008, 1009, 1010, 1014, 1015, 1016, 1017, 1024, 1025,
+  // Gen 1 Legendaries & Mythicals
+  144, 145, 146, 150, 151,
+  // Gen 2 Legendaries & Mythicals
+  243, 244, 245, 249, 250, 251,
+  // Gen 3 Legendaries & Mythicals
+  377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
+  // Gen 4 Legendaries & Mythicals
+  480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493,
+  // Gen 5 Legendaries & Mythicals
+  494, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649,
+  // Gen 6 Legendaries & Mythicals
+  716, 717, 718, 719, 720, 721,
+  // Gen 7 Legendaries & Mythicals (excluding Ultra Beasts 793-799, 803-806)
+  772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 800, 801, 802, 807, 808, 809,
+  // Gen 8 Legendaries & Mythicals
+  888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 905,
+  // Gen 9 Legendaries & Mythicals (excluding Paradox 984-995, 1005-1006, 1009-1010, 1020-1023)
+  1001, 1002, 1003, 1004, 1007, 1008, 1014, 1015, 1016, 1017, 1024, 1025,
 ]);

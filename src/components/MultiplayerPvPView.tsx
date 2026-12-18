@@ -853,8 +853,12 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                       {opponentActivePkmn?.displayName || 'Oponente'}
                     </span>
                     <RarityBadge
+                      pokedexId={opponentActivePkmn?.pokedexId}
                       isRestricted={opponentActivePkmn?.isRestricted}
                       isPseudoLegendary={opponentActivePkmn?.isPseudoLegendary}
+                      isMythical={opponentActivePkmn?.isMythical}
+                      isUltraBeast={opponentActivePkmn?.isUltraBeast}
+                      isParadox={opponentActivePkmn?.isParadox}
                       isShiny={opponentActivePkmn?.isShiny}
                       size="sm"
                     />
@@ -960,8 +964,12 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                       {myActivePkmn?.displayName}
                     </span>
                     <RarityBadge
+                      pokedexId={myActivePkmn?.pokedexId}
                       isRestricted={myActivePkmn?.isRestricted}
                       isPseudoLegendary={myActivePkmn?.isPseudoLegendary}
+                      isMythical={myActivePkmn?.isMythical}
+                      isUltraBeast={myActivePkmn?.isUltraBeast}
+                      isParadox={myActivePkmn?.isParadox}
                       isShiny={myActivePkmn?.isShiny}
                       size="sm"
                     />

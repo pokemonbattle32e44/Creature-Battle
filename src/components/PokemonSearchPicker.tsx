@@ -23,6 +23,10 @@ const SPECIAL_BOSS_SPECIES: NationalPokedexEntry[] = [
     isStage1Basic: false,
     isPseudoLegendary: false,
     isRestricted: true,
+    isMythical: true,
+    isUltraBeast: false,
+    isParadox: false,
+    minSpawnLevel: 100,
     gen: 1,
   },
   {
@@ -33,6 +37,10 @@ const SPECIAL_BOSS_SPECIES: NationalPokedexEntry[] = [
     isStage1Basic: false,
     isPseudoLegendary: false,
     isRestricted: true,
+    isMythical: true,
+    isUltraBeast: false,
+    isParadox: false,
+    minSpawnLevel: 100,
     gen: 1,
   },
 ];

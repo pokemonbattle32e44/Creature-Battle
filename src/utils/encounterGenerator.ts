@@ -1,5 +1,5 @@
 import { PokemonInstance, BiomeType, GameEvent } from '../types/pokemon';
-import { NATIONAL_POKEDEX_INDEX, NationalPokedexEntry } from '../data/nationalPokedex';
+import { NATIONAL_POKEDEX_INDEX, getMinSpawnLevel } from '../data/nationalPokedex';
 import { ITEMS_DATABASE } from '../data/itemsData';
 import { fetchPokemonData } from './apiFetcher';
 import { createPokemonInstance } from './pokemonCalc';
@@ -81,77 +81,113 @@ export async function generateWildEncounter(
     else chosenTier = 'regular';
   }
 
+  // Helper: check if species is strictly allowed for the player's current leadLevel
+  const isAllowedForLevel = (id: number, name?: string) => {
+    if (id === 0 || id === 9999) return false;
+    const lowerName = name?.toLowerCase();
+    if (lowerName === 'ghost' || lowerName === 'missingno') return false;
+    const dexEntry = NATIONAL_POKEDEX_INDEX[id - 1];
+    const reqMin = Math.max(getMinSpawnLevel(id), dexEntry?.minSpawnLevel || 1);
+    return reqMin <= leadLevel;
+  };
+
   const biomeConfig = getBiomeConfig(currentBiome);
   let chosenSpeciesId: number | null = null;
 
-  // If no special incense is active and tier is regular, check biome encounter table first (65% chance to encounter biome native)
-  if (!isLegendaryIncense && !isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.65) {
-    // Strictly filter out Ghost (9999) and MissingNO (0) from natural biome encounter pool!
-    const table = biomeConfig.encounterPool.filter((e) => e.id !== 0 && e.id !== 9999 && e.name?.toLowerCase() !== 'ghost' && e.name?.toLowerCase() !== 'missingno');
-
-    // If an active event targets this biome with boosted species, inject it into the table so it can appear
-    for (const [speciesKey, boostPct] of Object.entries(eventBoostedSpecies)) {
-      const speciesIdNum = parseInt(speciesKey, 10);
-      if (speciesIdNum && speciesIdNum !== 0 && speciesIdNum !== 9999 && !table.some((e) => e.id === speciesIdNum)) {
-        table.push({ id: speciesIdNum, name: `Event #${speciesIdNum}`, weight: Math.floor(20 * (1 + boostPct / 100)) });
-      }
-    }
-
-    // Apply event spawn boosts to weights:
-    const weightedTable = table.map((entry) => {
-      let weight = entry.weight;
-      const boostPct = eventBoostedSpecies[String(entry.id)] || eventBoostedSpecies[entry.name.toLowerCase()];
-      if (boostPct) {
-        weight = Math.floor(weight * (1 + boostPct / 100));
-      }
-      return { id: entry.id, weight };
-    });
-
-    const totalWeight = weightedTable.reduce((acc, curr) => acc + curr.weight, 0);
-    let randWeight = Math.random() * totalWeight;
-
-    for (const item of weightedTable) {
-      if (randWeight < item.weight) {
-        chosenSpeciesId = item.id;
-        break;
-      }
-      randWeight -= item.weight;
-    }
-  }
-
-  // Fallback to National Pokedex filtering if not chosen via biome table
-  if (!chosenSpeciesId) {
-    // STRICT RULE: GHOST (#???, 9999) and MissingNO (#0) CANNOT appear naturally in any tier!
-    let candidatePool = NATIONAL_POKEDEX_INDEX.filter((entry) => {
-      if (entry.id === 0 || entry.id === 9999 || entry.name?.toLowerCase() === 'ghost' || entry.name?.toLowerCase() === 'missingno') return false;
+  // Build reusable level-safe National Pokedex candidate pool
+  const buildCandidatePool = (excludedIds: Set<number> = new Set()) => {
+    let pool = NATIONAL_POKEDEX_INDEX.filter((entry) => {
+      if (excludedIds.has(entry.id)) return false;
+      if (!isAllowedForLevel(entry.id, entry.name)) return false;
       if (chosenTier === 'legendary') return entry.isRestricted;
       if (chosenTier === 'pseudo') return entry.isPseudoLegendary;
-      return !entry.isRestricted && !entry.isPseudoLegendary;
+      return !entry.isRestricted && !entry.isPseudoLegendary && !entry.isUltraBeast && !entry.isParadox;
     });
 
-    // If player lead is below level 10 and tier is regular, prefer basic (unevolved) species for balanced early game
+    // If player lead is below level 10 and tier is regular, strictly keep basic (unevolved) species
     if (leadLevel < 10 && chosenTier === 'regular') {
-      const basicPool = candidatePool.filter((e) => e.isStage1Basic);
+      const basicPool = pool.filter((e) => e.isStage1Basic && (e.minSpawnLevel || 1) <= 1);
       if (basicPool.length > 0) {
-        candidatePool = basicPool;
+        pool = basicPool;
       }
     }
 
     if (typeFilter) {
-      const typeMatched = candidatePool.filter((e) => e.types.includes(typeFilter as any));
+      const typeMatched = pool.filter((e) => e.types.includes(typeFilter as any));
       if (typeMatched.length > 0) {
-        candidatePool = typeMatched;
+        pool = typeMatched;
       } else {
-        candidatePool = NATIONAL_POKEDEX_INDEX.filter((e) => e.id !== 0 && e.id !== 9999 && e.name?.toLowerCase() !== 'ghost' && e.types.includes(typeFilter as any));
+        pool = NATIONAL_POKEDEX_INDEX.filter(
+          (e) =>
+            !excludedIds.has(e.id) &&
+            isAllowedForLevel(e.id, e.name) &&
+            !e.isRestricted &&
+            e.types.includes(typeFilter as any)
+        );
       }
     }
 
-    if (candidatePool.length === 0) {
-      candidatePool = NATIONAL_POKEDEX_INDEX;
+    if (pool.length === 0) {
+      // Safe ultimate fallback: basic stage-1 Pokémon that can appear at any level
+      pool = NATIONAL_POKEDEX_INDEX.filter(
+        (e) =>
+          !excludedIds.has(e.id) &&
+          e.id !== 0 &&
+          e.id !== 9999 &&
+          !e.isRestricted &&
+          !e.isUltraBeast &&
+          !e.isParadox &&
+          e.isStage1Basic &&
+          getMinSpawnLevel(e.id) <= leadLevel
+      );
     }
 
-    // Weight candidate pool by event boosts if any
-    const poolWithWeights = candidatePool.map((c) => {
+    if (pool.length === 0) {
+      pool = NATIONAL_POKEDEX_INDEX.filter((e) => e.id === 16 || e.id === 19 || e.id === 25);
+    }
+
+    return pool;
+  };
+
+  // Pick from biome encounter table (65% chance when no special incense / type filter)
+  if (!isLegendaryIncense && !isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.65) {
+    // Strictly filter out Ghost (9999), MissingNO (0), and any species whose minSpawnLevel > leadLevel
+    const table = biomeConfig.encounterPool.filter((e) => isAllowedForLevel(e.id, e.name));
+
+    // If an active event targets this biome with boosted species, inject it ONLY if allowed for player's leadLevel
+    for (const [speciesKey, boostPct] of Object.entries(eventBoostedSpecies)) {
+      const speciesIdNum = parseInt(speciesKey, 10);
+      if (speciesIdNum && isAllowedForLevel(speciesIdNum) && !table.some((e) => e.id === speciesIdNum)) {
+        table.push({ id: speciesIdNum, name: `Event #${speciesIdNum}`, weight: Math.floor(20 * (1 + boostPct / 100)) });
+      }
+    }
+
+    if (table.length > 0) {
+      const weightedTable = table.map((entry) => {
+        let weight = entry.weight;
+        const boostPct = eventBoostedSpecies[String(entry.id)] || eventBoostedSpecies[entry.name.toLowerCase()];
+        if (boostPct) {
+          weight = Math.floor(weight * (1 + boostPct / 100));
+        }
+        return { id: entry.id, weight };
+      });
+
+      const totalWeight = weightedTable.reduce((acc, curr) => acc + curr.weight, 0);
+      let randWeight = Math.random() * totalWeight;
+
+      for (const item of weightedTable) {
+        if (randWeight < item.weight) {
+          chosenSpeciesId = item.id;
+          break;
+        }
+        randWeight -= item.weight;
+      }
+    }
+  }
+
+  // Fallback to National Pokedex filtering if not chosen via biome table
+  const pickWeightedFromPool = (pool: typeof NATIONAL_POKEDEX_INDEX): number => {
+    const poolWithWeights = pool.map((c) => {
       let weight = 10;
       const boostPct = eventBoostedSpecies[String(c.id)] || eventBoostedSpecies[c.name.toLowerCase()];
       if (boostPct) {
@@ -164,55 +200,102 @@ export async function generateWildEncounter(
     let r = Math.random() * totalPoolWeight;
     for (const entry of poolWithWeights) {
       if (r < entry.weight) {
-        chosenSpeciesId = entry.id;
-        break;
+        return entry.id;
       }
       r -= entry.weight;
     }
+    return pool[0]?.id || 25;
+  };
 
-    if (!chosenSpeciesId) {
-      chosenSpeciesId = candidatePool[0]?.id || 25;
-    }
+  const rejectedIds = new Set<number>();
+  if (!chosenSpeciesId) {
+    chosenSpeciesId = pickWeightedFromPool(buildCandidatePool(rejectedIds));
   }
 
-  // 4. Wild level scaling bounded by biome min/max
+  // 4. Wild level scaling bounded by lead level
   let wildLevel: number;
   if (leadLevel < 10) {
     // Below level 10: wild encounters are level 1 to 3
     wildLevel = Math.floor(Math.random() * 3) + 1;
   } else {
     const rawLevel = leadLevel + (Math.floor(Math.random() * 5) - 2);
-    // Soft clamp within biome range for immersive progression
     wildLevel = Math.max(1, Math.min(100, rawLevel));
   }
 
-  // 5. Fetch Full Base Data
+  // 5. Fetch Full Base Data AND strictly verify minSpawnLevel against leadLevel
+  // If PokeAPI reveals an evolution requirement higher than leadLevel, reject and re-roll!
   let baseData = await fetchPokemonData(chosenSpeciesId);
-  if (!baseData) {
-    baseData = (await fetchPokemonData(25))!;
+  let attempts = 0;
+
+  while (attempts < 6) {
+    if (!baseData) {
+      rejectedIds.add(chosenSpeciesId);
+      chosenSpeciesId = pickWeightedFromPool(buildCandidatePool(rejectedIds));
+      baseData = await fetchPokemonData(chosenSpeciesId);
+      attempts++;
+      continue;
+    }
+
+    const reqMinLevel = Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id));
+    if (reqMinLevel > leadLevel) {
+      rejectedIds.add(baseData.id);
+      const retryPool = buildCandidatePool(rejectedIds);
+      chosenSpeciesId = pickWeightedFromPool(retryPool);
+      baseData = await fetchPokemonData(chosenSpeciesId);
+      attempts++;
+      continue;
+    }
+
+    // Also block evolved species when leadLevel < 10 if PokeAPI reveals !isStage1Basic and it's a regular encounter
+    if (leadLevel < 10 && chosenTier === 'regular' && !baseData.isStage1Basic && reqMinLevel > 1) {
+      rejectedIds.add(baseData.id);
+      const retryPool = buildCandidatePool(rejectedIds);
+      chosenSpeciesId = pickWeightedFromPool(retryPool);
+      baseData = await fetchPokemonData(chosenSpeciesId);
+      attempts++;
+      continue;
+    }
+
+    break;
   }
 
+  // Final safety guarantee: never spawn a species whose min level exceeds leadLevel
+  if (!baseData || Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id)) > leadLevel) {
+    const safePool = biomeConfig.encounterPool.filter((e) => {
+      const dex = NATIONAL_POKEDEX_INDEX[e.id - 1];
+      return e.id !== 0 && e.id !== 9999 && dex?.isStage1Basic && getMinSpawnLevel(e.id) <= leadLevel;
+    });
+    const safeId = safePool.length > 0 ? safePool[Math.floor(Math.random() * safePool.length)].id : 16; // Pidgey
+    baseData = (await fetchPokemonData(safeId)) || (await fetchPokemonData(25))!;
+  }
+
+  // Clamp wildLevel to be at least the species' minimum spawn level (e.g. Doublade is always >= 35)
+  const speciesMinLevel = Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id));
+  wildLevel = Math.max(speciesMinLevel, Math.min(100, wildLevel));
+
   // 6. Natural Evolution Progression by Level:
-  // "um pokemon x evolui no nivel 36, mas esse mesmo pokemon x esta aparecendo acima do nivel 36 o que nao faz sentido, entao corrija isso."
-  // If the wild level meets or exceeds the species' evolution level requirement, automatically advance along the evolution chain!
+  // Advance along evolution chain ONLY if BOTH wildLevel AND leadLevel meet the evolution's minLevel!
   let currentBase = baseData;
   let safetySteps = 0;
   while (
     currentBase.evolution &&
     currentBase.evolution.minLevel &&
     wildLevel >= currentBase.evolution.minLevel &&
+    leadLevel >= currentBase.evolution.minLevel &&
     safetySteps < 5
   ) {
     const nextEvo = await fetchPokemonData(currentBase.evolution.targetId);
     if (!nextEvo || nextEvo.id === currentBase.id) break;
+    const nextReq = Math.max(nextEvo.minSpawnLevel || 1, getMinSpawnLevel(nextEvo.id));
+    if (nextReq > leadLevel) break;
     currentBase = nextEvo;
     safetySteps++;
   }
   baseData = currentBase;
 
-  // Prevent pre-evolution appearing above its natural evolution level if it still has a minLevel evolution:
+  // Prevent pre-evolution appearing at or above its natural evolution level
   if (baseData.evolution && baseData.evolution.minLevel && wildLevel >= baseData.evolution.minLevel) {
-    wildLevel = Math.max(1, baseData.evolution.minLevel - 1);
+    wildLevel = Math.max(speciesMinLevel, baseData.evolution.minLevel - 1);
   }
 
   const wildInstance = createPokemonInstance(baseData, wildLevel, isShiny);

@@ -1,6 +1,6 @@
 import { PokemonBaseData, PokemonType } from '../types/pokemon';
 import { STARTERS_AND_POKEMON_DATABASE, RESTRICTED_SPECIES_IDS, getSpriteUrls } from '../data/startersAndPokemon';
-import { NATIONAL_POKEDEX_INDEX } from '../data/nationalPokedex';
+import { NATIONAL_POKEDEX_INDEX, getPokemonClassification, getMinSpawnLevel } from '../data/nationalPokedex';
 import { MOVES_DATABASE } from '../data/movesData';
 
 const pokemonCache: Record<string | number, PokemonBaseData> = { ...STARTERS_AND_POKEMON_DATABASE };
@@ -164,43 +164,69 @@ export async function fetchPokemonData(nameOrId: string | number): Promise<Pokem
       if (s.stat.name === 'speed') statsObj.spd = s.base_stat;
     });
 
-    const isLegendaryOrMythical = speciesData
-      ? speciesData.is_legendary || speciesData.is_mythical
-      : false;
-    const isRestricted = isLegendaryOrMythical || RESTRICTED_SPECIES_IDS.has(id);
+    // Authoritative classification: only official Legendaries & Mythicals are restricted
+    // Pseudo-Legendaries, Ultra Beasts, and Paradox Pokémon are NOT Legendaries
+    const cls = getPokemonClassification(id);
+    const isLegendaryOrMythical = id >= 1 && id <= 1025
+      ? cls.isRestricted
+      : (speciesData ? speciesData.is_legendary || speciesData.is_mythical : RESTRICTED_SPECIES_IDS.has(id));
+    const isRestricted = isLegendaryOrMythical;
 
     const evolvesFrom = speciesData ? speciesData.evolves_from_species : null;
     const isStage1Basic = !evolvesFrom;
 
-    // Determine evolution target from local DB or PokeAPI species evolution chain
+    // Determine evolution target AND minimum spawn level from local DB + full PokeAPI evolution chain
     let evolutionData = STARTERS_AND_POKEMON_DATABASE[id]?.evolution;
-    if (!evolutionData && speciesData?.evolution_chain?.url) {
+    let minSpawnLevel = getMinSpawnLevel(id);
+
+    if (speciesData?.evolution_chain?.url) {
       try {
         const evoRes = await fetch(speciesData.evolution_chain.url);
         if (evoRes.ok) {
           const evoChain = await evoRes.json();
-          let curr = evoChain.chain;
-          while (curr) {
-            const speciesUrl = curr.species.url || '';
+
+          // Recursively search full evolution tree (handles branched evolutions like Eevee, Poliwhirl, Ralts, etc.)
+          const findNode = (
+            node: any,
+            inheritedMinLevel: number,
+            depth: number
+          ): { node: any; requiredMinLevel: number; depth: number } | null => {
+            if (!node) return null;
+            const speciesUrl = node.species?.url || '';
             const matches = speciesUrl.match(/\/pokemon-species\/(\d+)\//);
             const nodeSpeciesId = matches ? parseInt(matches[1], 10) : 0;
 
-            if (nodeSpeciesId === id || curr.species.name.toLowerCase() === name.toLowerCase()) {
-              if (curr.evolves_to && curr.evolves_to.length > 0) {
-                const nextEvo = curr.evolves_to[0];
-                const nextUrl = nextEvo.species.url || '';
-                const nextMatches = nextUrl.match(/\/pokemon-species\/(\d+)\//);
-                const targetId = nextMatches ? parseInt(nextMatches[1], 10) : id + 1;
-                const targetName = nextEvo.species.name;
-                const minLevel = nextEvo.evolution_details?.[0]?.min_level || 16;
-                evolutionData = { minLevel, targetId, targetName };
-              }
-              break;
+            if (nodeSpeciesId === id || node.species?.name?.toLowerCase() === name.toLowerCase()) {
+              return { node, requiredMinLevel: inheritedMinLevel, depth };
             }
-            if (curr.evolves_to && curr.evolves_to.length > 0) {
-              curr = curr.evolves_to[0];
-            } else {
-              break;
+
+            if (Array.isArray(node.evolves_to)) {
+              for (const child of node.evolves_to) {
+                const detailLevel = child.evolution_details?.find((d: any) => typeof d.min_level === 'number' && d.min_level > 0)?.min_level;
+                const nextReq = detailLevel ? Math.max(inheritedMinLevel, detailLevel) : inheritedMinLevel;
+                const found = findNode(child, nextReq, depth + 1);
+                if (found) return found;
+              }
+            }
+            return null;
+          };
+
+          const found = findNode(evoChain.chain, 1, 0);
+          if (found) {
+            if (found.depth > 0) {
+              // Evolved species: require the higher of PokeAPI exact min_level or local authoritative floor
+              minSpawnLevel = Math.max(minSpawnLevel, found.requiredMinLevel);
+            }
+            if (!evolutionData && found.node.evolves_to && found.node.evolves_to.length > 0) {
+              const nextEvo = found.node.evolves_to[0];
+              const nextUrl = nextEvo.species?.url || '';
+              const nextMatches = nextUrl.match(/\/pokemon-species\/(\d+)\//);
+              const targetId = nextMatches ? parseInt(nextMatches[1], 10) : id + 1;
+              const targetName = nextEvo.species.name;
+              const minLevelDetail = nextEvo.evolution_details?.find((d: any) => typeof d.min_level === 'number' && d.min_level > 0)?.min_level;
+              if (minLevelDetail) {
+                evolutionData = { minLevel: minLevelDetail, targetId, targetName };
+              }
             }
           }
         }
@@ -246,6 +272,11 @@ export async function fetchPokemonData(nameOrId: string | number): Promise<Pokem
       abilities: data.abilities.map((a: any) => a.ability.name),
       isStage1Basic,
       isRestricted,
+      isMythical: cls.isMythical,
+      isPseudoLegendary: cls.isPseudoLegendary,
+      isUltraBeast: cls.isUltraBeast,
+      isParadox: cls.isParadox,
+      minSpawnLevel,
       isFinalEvolution: false, // Default
       levelUpMoves,
       baseExp: data.base_experience || 64,
@@ -258,6 +289,11 @@ export async function fetchPokemonData(nameOrId: string | number): Promise<Pokem
       NATIONAL_POKEDEX_INDEX[id - 1].displayName = displayName;
       NATIONAL_POKEDEX_INDEX[id - 1].name = name;
       NATIONAL_POKEDEX_INDEX[id - 1].types = types;
+      NATIONAL_POKEDEX_INDEX[id - 1].isStage1Basic = isStage1Basic;
+      NATIONAL_POKEDEX_INDEX[id - 1].minSpawnLevel = Math.max(
+        NATIONAL_POKEDEX_INDEX[id - 1].minSpawnLevel || 1,
+        minSpawnLevel
+      );
     }
 
     pokemonCache[key] = baseData;
@@ -311,8 +347,13 @@ export async function fetchPokemonData(nameOrId: string | number): Promise<Pokem
           : { hp: 60, atk: 60, def: 60, spAtk: 60, spDef: 60, spd: 60 },
         sprites: getSpriteUrls(dexEntry.id, dexEntry.name),
         abilities: ['Overgrow'],
-        isStage1Basic: true,
+        isStage1Basic: dexEntry.isStage1Basic,
         isRestricted: dexEntry.isRestricted,
+        isMythical: dexEntry.isMythical,
+        isPseudoLegendary: dexEntry.isPseudoLegendary,
+        isUltraBeast: dexEntry.isUltraBeast,
+        isParadox: dexEntry.isParadox,
+        minSpawnLevel: dexEntry.minSpawnLevel,
         isFinalEvolution: false,
         levelUpMoves: [
           { level: 1, moveId: 'tackle' },

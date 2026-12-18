@@ -1226,8 +1226,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
               <div className="flex items-center gap-1.5 flex-wrap truncate">
                 <span className="capitalize text-white font-extrabold">{enemy.displayName}</span>
                 <RarityBadge
+                  pokedexId={enemy.pokedexId}
                   isRestricted={enemy.isRestricted}
                   isPseudoLegendary={enemy.isPseudoLegendary}
+                  isMythical={enemy.isMythical}
+                  isUltraBeast={enemy.isUltraBeast}
+                  isParadox={enemy.isParadox}
                   isShiny={enemy.isShiny}
                   size="sm"
                 />
@@ -1394,8 +1398,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   </span>
                 )}
                 <RarityBadge
+                  pokedexId={activePlayer.pokedexId}
                   isRestricted={activePlayer.isRestricted}
                   isPseudoLegendary={activePlayer.isPseudoLegendary}
+                  isMythical={activePlayer.isMythical}
+                  isUltraBeast={activePlayer.isUltraBeast}
+                  isParadox={activePlayer.isParadox}
                   isShiny={activePlayer.isShiny}
                   size="sm"
                 />

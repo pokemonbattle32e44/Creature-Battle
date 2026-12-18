@@ -69,6 +69,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [selectedItemKey, setSelectedItemKey] = useState<string>('master_ball');
   const [itemQuantity, setItemQuantity] = useState<number>(10);
   const [message, setMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
+  const [confirmDeleteMissionId, setConfirmDeleteMissionId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Events State
   const [eventsList, setEventsList] = useState<GameEvent[]>([]);
@@ -203,8 +207,9 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleCreateOrUpdateEvent = async () => {
+    setErrorMessage(null);
     if (!eventName.trim()) {
-      alert('Por favor informe um nome para o evento.');
+      setErrorMessage('Por favor informe um nome para o evento.');
       return;
     }
 
@@ -288,52 +293,85 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   };
 
   const handleToggleEventActive = async (ev: GameEvent) => {
-    const updated = { ...ev, active: !ev.active };
-    await saveGameEvent(updated);
-    soundEngine.playClick();
-    loadEvents();
+    setErrorMessage(null);
+    try {
+      const updated = { ...ev, active: !ev.active };
+      await saveGameEvent(updated);
+      soundEngine.playClick();
+      await loadEvents();
+    } catch (err: any) {
+      console.error('Erro ao alternar status do evento:', err);
+      setErrorMessage(`Erro ao atualizar evento: ${err?.message || 'Verifique sua conexão.'}`);
+    }
   };
 
   const handleDeleteEvent = async (id: string) => {
-    if (!confirm('Deseja realmente remover este evento?')) return;
-    await deleteGameEvent(id);
-    soundEngine.playFaint();
-    loadEvents();
+    setErrorMessage(null);
+    setDeletingId(id);
+    try {
+      await deleteGameEvent(id);
+      setEventsList((prev) => prev.filter((ev) => ev.id !== id));
+      setConfirmDeleteEventId(null);
+      soundEngine.playFaint();
+      setMessage('🗑️ Evento excluído com sucesso do servidor!');
+      await loadEvents();
+    } catch (err: any) {
+      console.error('Erro ao excluir evento:', err);
+      setErrorMessage(`Erro ao excluir evento: ${err?.message || 'Permissão negada ou falha de rede.'}`);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handleCreateMission = async () => {
+    setErrorMessage(null);
     if (!missionTitle.trim()) {
-      alert('Informe o título da missão!');
+      setErrorMessage('Informe o título da missão!');
       return;
     }
-    soundEngine.playLevelUp();
-    const newMission: Partial<GameMission> = {
-      title: missionTitle,
-      description: missionDesc || 'Complete o objetivo para reivindicar a recompensa!',
-      category: missionCategory,
-      targetType: missionTargetType,
-      targetValue: missionTargetValue || 3,
-      rewardType: missionRewardType,
-      rewardAmount: missionRewardType !== 'pokemon_encounter' ? missionRewardAmount : undefined,
-      rewardItemId: missionRewardType === 'ball' ? missionRewardItemId : undefined,
-      rewardPokemonId: missionRewardType === 'pokemon_encounter' ? missionRewardPokemonId : undefined,
-      rewardPokemonLevel: missionRewardType === 'pokemon_encounter' ? missionRewardPokemonLevel : undefined,
-      active: true,
-      createdBy: userCloudProfile.email,
-    };
+    try {
+      soundEngine.playLevelUp();
+      const newMission: Partial<GameMission> = {
+        title: missionTitle,
+        description: missionDesc || 'Complete o objetivo para reivindicar a recompensa!',
+        category: missionCategory,
+        targetType: missionTargetType,
+        targetValue: missionTargetValue || 3,
+        rewardType: missionRewardType,
+        rewardAmount: missionRewardType !== 'pokemon_encounter' ? missionRewardAmount : undefined,
+        rewardItemId: missionRewardType === 'ball' ? missionRewardItemId : undefined,
+        rewardPokemonId: missionRewardType === 'pokemon_encounter' ? missionRewardPokemonId : undefined,
+        rewardPokemonLevel: missionRewardType === 'pokemon_encounter' ? missionRewardPokemonLevel : undefined,
+        active: true,
+        createdBy: userCloudProfile.email,
+      };
 
-    await saveMission(newMission);
-    await addSystemLog('admin_action', [userCloudProfile.uid], `Admin criou missão: ${missionTitle}.`);
-    setMessage(`Missão "${missionTitle}" publicada com sucesso para todos os jogadores!`);
-    setMissionTitle('');
-    setMissionDesc('');
+      await saveMission(newMission);
+      await addSystemLog('admin_action', [userCloudProfile.uid], `Admin criou missão: ${missionTitle}.`);
+      setMessage(`Missão "${missionTitle}" publicada com sucesso para todos os jogadores!`);
+      setMissionTitle('');
+      setMissionDesc('');
+    } catch (err: any) {
+      console.error('Erro ao criar missão:', err);
+      setErrorMessage(`Erro ao criar missão: ${err?.message || 'Verifique sua conexão.'}`);
+    }
   };
 
   const handleDeleteMission = async (id: string) => {
-    if (!confirm('Deseja realmente remover esta missão?')) return;
-    await deleteMission(id);
-    soundEngine.playFaint();
-    setMessage('Missão removida com sucesso.');
+    setErrorMessage(null);
+    setDeletingId(id);
+    try {
+      await deleteMission(id);
+      setMissionsList((prev) => prev.filter((m) => m.id !== id));
+      setConfirmDeleteMissionId(null);
+      soundEngine.playFaint();
+      setMessage('🗑️ Missão removida com sucesso do servidor!');
+    } catch (err: any) {
+      console.error('Erro ao excluir missão:', err);
+      setErrorMessage(`Erro ao excluir missão: ${err?.message || 'Permissão negada ou falha de rede.'}`);
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const toggleBiomeSelection = (b: BiomeType) => {
@@ -386,7 +424,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           </div>
         </div>
 
-        {/* Notification Toast */}
+        {/* Notification Toasts */}
         {message && (
           <div className="mb-4 p-3 bg-emerald-950/70 border border-emerald-800 rounded-xl text-emerald-300 text-xs font-semibold flex items-center justify-between animate-fade-in">
             <div className="flex items-center gap-2">
@@ -394,6 +432,18 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <span>{message}</span>
             </div>
             <button onClick={() => setMessage(null)} className="text-slate-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {errorMessage && (
+          <div className="mb-4 p-3 bg-red-950/70 border border-red-800 rounded-xl text-red-300 text-xs font-semibold flex items-center justify-between animate-fade-in">
+            <div className="flex items-center gap-2">
+              <X className="w-4 h-4 text-red-400" />
+              <span>{errorMessage}</span>
+            </div>
+            <button onClick={() => setErrorMessage(null)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -1014,13 +1064,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           {ev.active ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
                         </button>
 
-                        <button
-                          onClick={() => handleDeleteEvent(ev.id)}
-                          className="p-2 bg-red-950/40 hover:bg-red-900/60 text-red-400 rounded-xl border border-red-800/50 transition-colors"
-                          title="Excluir Evento"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
+                        {confirmDeleteEventId === ev.id ? (
+                          <div className="flex items-center gap-1 bg-red-950/80 border border-red-700/70 rounded-xl p-1">
+                            <button
+                              onClick={() => handleDeleteEvent(ev.id)}
+                              disabled={deletingId === ev.id}
+                              className="px-2.5 py-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold transition-colors"
+                            >
+                              {deletingId === ev.id ? 'Excluindo...' : 'Confirmar'}
+                            </button>
+                            <button
+                              onClick={() => setConfirmDeleteEventId(null)}
+                              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-bold transition-colors"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            onClick={() => setConfirmDeleteEventId(ev.id)}
+                            className="p-2 bg-red-950/40 hover:bg-red-900/60 text-red-400 rounded-xl border border-red-800/50 transition-colors"
+                            title="Excluir Evento"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -1210,13 +1278,31 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                           Meta: {m.targetValue} ({m.targetType}) • Recompensa: {m.rewardType}
                         </div>
                       </div>
-                      <button
-                        onClick={() => handleDeleteMission(m.id)}
-                        className="p-2 rounded-lg bg-red-950/40 text-red-400 hover:bg-red-900/60 transition-colors"
-                        title="Excluir Missão"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                      {confirmDeleteMissionId === m.id ? (
+                        <div className="flex items-center gap-1 bg-red-950/80 border border-red-700/70 rounded-xl p-1 shrink-0">
+                          <button
+                            onClick={() => handleDeleteMission(m.id)}
+                            disabled={deletingId === m.id}
+                            className="px-2.5 py-1 bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white rounded-lg text-[11px] font-bold transition-colors"
+                          >
+                            {deletingId === m.id ? 'Excluindo...' : 'Confirmar'}
+                          </button>
+                          <button
+                            onClick={() => setConfirmDeleteMissionId(null)}
+                            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-lg text-[11px] font-bold transition-colors"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setConfirmDeleteMissionId(m.id)}
+                          className="p-2 rounded-lg bg-red-950/40 text-red-400 hover:bg-red-900/60 border border-red-800/40 transition-colors shrink-0"
+                          title="Excluir Missão"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

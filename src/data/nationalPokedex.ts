@@ -7,7 +7,11 @@ export interface NationalPokedexEntry {
   types: PokemonType[];
   isStage1Basic: boolean;
   isPseudoLegendary: boolean;
-  isRestricted: boolean; // Legendaries, Mythicals, Ultra Beasts
+  isRestricted: boolean; // True Legendaries & Mythicals ONLY (NOT Pseudo, Ultra Beast, or Paradox)
+  isMythical: boolean;
+  isUltraBeast: boolean;
+  isParadox: boolean;
+  minSpawnLevel: number;
   gen: number;
 }
 
@@ -21,6 +25,10 @@ export const NATIONAL_POKEDEX_INDEX: NationalPokedexEntry[] = Array.from({ lengt
   let isStage1Basic = true;
   let isPseudoLegendary = false;
   let isRestricted = false;
+  let isMythical = false;
+  let isUltraBeast = false;
+  let isParadox = false;
+  let minSpawnLevel = 1;
   let gen = 1;
 
   if (id <= 151) gen = 1;
@@ -41,12 +49,16 @@ export const NATIONAL_POKEDEX_INDEX: NationalPokedexEntry[] = Array.from({ lengt
     isStage1Basic,
     isPseudoLegendary,
     isRestricted,
+    isMythical,
+    isUltraBeast,
+    isParadox,
+    minSpawnLevel,
     gen,
   };
 });
 
-// Explicit metadata mapping for accurate names, types, legendaries, pseudo-legendaries, and stage-1 basic status
-const PSEUDO_LEGENDARY_IDS = new Set([
+// Explicit metadata mapping for accurate names, types, legendaries, mythicals, ultra beasts, paradox, pseudo-legendaries, and evolutions
+export const PSEUDO_LEGENDARY_IDS = new Set([
   // Gen 1
   147, 148, 149, // Dratini, Dragonair, Dragonite
   // Gen 2
@@ -67,39 +79,187 @@ const PSEUDO_LEGENDARY_IDS = new Set([
   996, 997, 998, // Frigibax, Arctibax, Baxcalibur
 ]);
 
-const RESTRICTED_LEGENDARY_IDS = new Set([
-  // Gen 1
-  144, 145, 146, 150, 151,
-  // Gen 2
-  243, 244, 245, 249, 250, 251,
-  // Gen 3
-  377, 378, 379, 380, 381, 382, 383, 384, 385, 386,
-  // Gen 4
-  480, 481, 482, 483, 484, 485, 486, 487, 488, 489, 490, 491, 492, 493,
-  // Gen 5
-  494, 638, 639, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649,
-  // Gen 6
-  716, 717, 718, 719, 720, 721,
-  // Gen 7
-  772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 793, 794, 795, 796, 797, 798, 799, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809,
-  // Gen 8
-  888, 889, 890, 891, 892, 893, 894, 895, 896, 897, 898, 905,
-  // Gen 9
-  1001, 1002, 1003, 1004, 1007, 1008, 1009, 1010, 1014, 1015, 1016, 1017, 1020, 1021, 1022, 1023, 1024, 1025
+// Official LEGENDARY Pokémon ONLY (NOT Mythicals, Pseudo-Legendaries, Ultra Beasts, or Paradox)
+export const LEGENDARY_IDS = new Set([
+  // Gen 1: Articuno, Zapdos, Moltres, Mewtwo
+  144, 145, 146, 150,
+  // Gen 2: Raikou, Entei, Suicune, Lugia, Ho-Oh
+  243, 244, 245, 249, 250,
+  // Gen 3: Regirock, Regice, Registeel, Latias, Latios, Kyogre, Groudon, Rayquaza
+  377, 378, 379, 380, 381, 382, 383, 384,
+  // Gen 4: Uxie, Mesprit, Azelf, Dialga, Palkia, Heatran, Regigigas, Giratina, Cresselia
+  480, 481, 482, 483, 484, 485, 486, 487, 488,
+  // Gen 5: Cobalion, Terrakion, Virizion, Tornadus, Thundurus, Reshiram, Zekrom, Landorus, Kyurem
+  638, 639, 640, 641, 642, 643, 644, 645, 646,
+  // Gen 6: Xerneas, Yveltal, Zygarde
+  716, 717, 718,
+  // Gen 7: Type: Null, Silvally, Tapu Koko/Lele/Bulu/Fini, Cosmog, Cosmoem, Solgaleo, Lunala, Necrozma
+  772, 773, 785, 786, 787, 788, 789, 790, 791, 792, 800,
+  // Gen 8: Zacian, Zamazenta, Eternatus, Kubfu, Urshifu, Regieleki, Regidrago, Glastrier, Spectrier, Calyrex, Enamorus
+  888, 889, 890, 891, 892, 894, 895, 896, 897, 898, 905,
+  // Gen 9: Treasures of Ruin, Koraidon, Miraidon, Loyal Three, Ogerpon, Terapagos
+  1001, 1002, 1003, 1004, 1007, 1008, 1014, 1015, 1016, 1017, 1024,
 ]);
 
-// Non-stage-1 evolution IDs (stage 2 / stage 3 evolutions)
-const EVOLUTION_SPECIES_IDS = new Set([
-  2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 22, 24, 26, 28, 30, 31, 33, 34, 36, 38, 40, 42, 44, 45, 47, 49, 51, 53, 55, 57, 59, 62, 64, 65, 67, 68, 70, 71, 73, 75, 76, 78, 80, 82, 85, 87, 89, 91, 93, 94, 97, 99, 101, 103, 105, 110, 112, 117, 119, 121, 130, 134, 135, 136, 139, 141, 148, 149,
-  153, 154, 156, 157, 159, 160, 162, 164, 166, 168, 169, 171, 176, 178, 180, 181, 184, 186, 189, 192, 196, 197, 208, 210, 212, 217, 219, 221, 224, 229, 230, 232, 233, 237, 242, 247, 248,
-  253, 254, 256, 257, 259, 260, 262, 264, 267, 269, 271, 272, 274, 275, 277, 279, 281, 282, 284, 286, 288, 289, 291, 294, 295, 297, 301, 305, 306, 308, 310, 317, 319, 321, 323, 326, 330, 332, 334, 340, 342, 344, 346, 348, 350, 354, 356, 362, 364, 365, 367, 368, 372, 373, 375, 376,
-  388, 389, 391, 392, 394, 395, 397, 398, 400, 402, 404, 405, 407, 409, 411, 413, 414, 416, 419, 421, 423, 424, 426, 429, 430, 432, 435, 437, 444, 445, 448, 450, 452, 454, 457, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478,
-  496, 497, 499, 500, 502, 503, 505, 507, 508, 510, 512, 514, 516, 518, 520, 521, 523, 525, 526, 528, 530, 534, 536, 537, 541, 542, 544, 545, 547, 549, 552, 553, 555, 558, 560, 563, 565, 567, 569, 571, 573, 575, 576, 578, 579, 581, 583, 584, 586, 589, 591, 593, 596, 598, 600, 601, 603, 604, 606, 608, 609, 611, 612, 614, 617, 620, 623, 625, 628, 630, 634, 635,
-  651, 652, 654, 655, 657, 658, 660, 662, 663, 665, 666, 668, 671, 673, 675, 678, 681, 683, 685, 687, 689, 691, 693, 695, 697, 699, 700, 705, 706, 709, 711, 713, 715,
-  723, 724, 726, 727, 729, 730, 732, 733, 735, 738, 740, 743, 745, 748, 750, 752, 754, 756, 758, 760, 763, 768, 770, 783, 784, 804,
-  811, 812, 814, 815, 817, 818, 820, 822, 823, 825, 826, 828, 830, 832, 834, 836, 839, 841, 842, 844, 847, 849, 851, 853, 855, 858, 861, 863, 865, 867, 869, 871, 873, 879, 886, 887, 892, 900, 902, 904,
-  907, 908, 910, 911, 913, 914, 916, 918, 920, 923, 925, 927, 930, 931, 933, 934, 936, 937, 939, 941, 943, 945, 947, 949, 951, 952, 954, 956, 959, 961, 964, 966, 969, 970, 972, 975, 978, 980, 983, 997, 998, 1000
+// Official MYTHICAL Pokémon (distinct from Legendaries)
+export const MYTHICAL_IDS = new Set([
+  // Gen 1: Mew
+  151,
+  // Gen 2: Celebi
+  251,
+  // Gen 3: Jirachi, Deoxys
+  385, 386,
+  // Gen 4: Phione, Manaphy, Darkrai, Shaymin, Arceus
+  489, 490, 491, 492, 493,
+  // Gen 5: Victini, Keldeo, Meloetta, Genesect
+  494, 647, 648, 649,
+  // Gen 6: Diancie, Hoopa, Volcanion
+  719, 720, 721,
+  // Gen 7: Magearna, Marshadow, Zeraora, Meltan, Melmetal
+  801, 802, 807, 808, 809,
+  // Gen 8: Zarude
+  893,
+  // Gen 9: Pecharunt
+  1025,
 ]);
+
+// Official ULTRA BEASTS (NOT Legendaries)
+export const ULTRA_BEAST_IDS = new Set([
+  793, 794, 795, 796, 797, 798, 799, // Nihilego..Guzzlord
+  803, 804, 805, 806,                // Poipole, Naganadel, Stakataka, Blacephalon
+]);
+
+// Official PARADOX Pokémon (NOT Legendaries)
+export const PARADOX_IDS = new Set([
+  984, 985, 986, 987, 988, 989, // Past Paradox (Great Tusk..Sandy Shocks)
+  990, 991, 992, 993, 994, 995, // Future Paradox (Iron Treads..Iron Thorns)
+  1005, 1006,                   // Roaring Moon, Iron Valiant
+  1009, 1010,                   // Walking Wake, Iron Leaves
+  1020, 1021, 1022, 1023,       // Gouging Fire, Raging Bolt, Iron Boulder, Iron Crown
+]);
+
+// Restricted = Official Legendaries & Mythicals ONLY
+const RESTRICTED_LEGENDARY_IDS = new Set([
+  ...LEGENDARY_IDS,
+  ...MYTHICAL_IDS,
+]);
+
+// Non-stage-1 evolution IDs (stage 2 / stage 3 / evolved species)
+const EVOLUTION_SPECIES_IDS = new Set([
+  2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 22, 24, 26, 28, 30, 31, 33, 34, 36, 38, 40, 42, 44, 45, 47, 49, 51, 53, 55, 57, 59, 61, 62, 64, 65, 67, 68, 70, 71, 73, 75, 76, 78, 80, 82, 85, 87, 89, 91, 93, 94, 97, 99, 101, 103, 105, 110, 112, 117, 119, 121, 130, 134, 135, 136, 139, 141, 148, 149,
+  153, 154, 156, 157, 159, 160, 162, 164, 166, 168, 169, 171, 176, 178, 180, 181, 182, 184, 186, 188, 189, 192, 195, 196, 197, 199, 205, 208, 210, 212, 217, 219, 221, 224, 229, 230, 232, 233, 237, 242, 247, 248,
+  253, 254, 256, 257, 259, 260, 262, 264, 266, 267, 268, 269, 271, 272, 274, 275, 277, 279, 281, 282, 284, 286, 288, 289, 291, 292, 294, 295, 297, 301, 305, 306, 308, 310, 317, 319, 321, 323, 326, 329, 330, 332, 334, 340, 342, 344, 346, 348, 350, 354, 356, 362, 364, 365, 367, 368, 372, 373, 375, 376,
+  388, 389, 391, 392, 394, 395, 397, 398, 400, 402, 404, 405, 407, 409, 411, 413, 414, 416, 419, 421, 423, 424, 426, 428, 429, 430, 432, 435, 437, 444, 445, 448, 450, 452, 454, 457, 460, 461, 462, 463, 464, 465, 466, 467, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477, 478,
+  496, 497, 499, 500, 502, 503, 505, 507, 508, 510, 512, 514, 516, 518, 520, 521, 523, 525, 526, 528, 530, 533, 534, 536, 537, 541, 542, 544, 545, 547, 549, 552, 553, 555, 558, 560, 563, 565, 567, 569, 571, 573, 575, 576, 578, 579, 581, 583, 584, 586, 589, 591, 593, 596, 598, 600, 601, 603, 604, 606, 608, 609, 611, 612, 614, 617, 620, 623, 625, 628, 630, 634, 635, 637,
+  651, 652, 654, 655, 657, 658, 660, 662, 663, 665, 666, 668, 670, 671, 673, 675, 678, 680, 681, 683, 685, 687, 689, 691, 693, 695, 697, 699, 700, 705, 706, 709, 711, 713, 715,
+  723, 724, 726, 727, 729, 730, 732, 733, 735, 737, 738, 740, 743, 745, 748, 750, 752, 754, 756, 758, 760, 762, 763, 768, 770, 773, 783, 784, 790, 791, 792, 804, 809,
+  811, 812, 814, 815, 817, 818, 820, 822, 823, 825, 826, 828, 830, 832, 834, 836, 838, 839, 841, 842, 844, 847, 849, 851, 853, 855, 857, 858, 860, 861, 862, 863, 864, 865, 866, 867, 869, 871, 873, 879, 886, 887, 892, 899, 900, 901, 902, 903, 904,
+  907, 908, 910, 911, 913, 914, 916, 918, 920, 922, 923, 925, 927, 929, 930, 933, 934, 936, 937, 939, 941, 943, 945, 947, 949, 952, 954, 956, 958, 959, 961, 964, 966, 970, 972, 975, 979, 980, 981, 982, 983, 997, 998, 1000, 1011, 1013, 1018, 1019,
+]);
+
+// Official minimum evolution level required for evolved Pokémon to appear in the wild
+// Ensures evolved species (e.g., Doublade Lv. 35, Dragonite Lv. 55, Volcarona Lv. 59) NEVER spawn before player reaches that level
+export const MIN_EVOLUTION_LEVEL: Record<number, number> = {
+  // Gen 1
+  2: 16, 3: 32, 5: 16, 6: 36, 8: 16, 9: 36,
+  11: 7, 12: 10, 14: 7, 15: 10, 17: 18, 18: 36,
+  20: 20, 22: 20, 24: 22, 26: 22, 28: 22, 30: 16, 31: 30, 33: 16, 34: 30,
+  36: 22, 38: 25, 40: 22, 42: 22, 44: 21, 45: 32, 47: 24, 49: 31,
+  51: 26, 53: 28, 55: 33, 57: 28, 59: 25, 61: 25, 62: 36,
+  64: 16, 65: 36, 67: 28, 68: 40, 70: 21, 71: 32, 73: 30,
+  75: 25, 76: 38, 78: 40, 80: 37, 82: 30, 85: 31, 87: 34, 89: 38, 91: 28,
+  93: 25, 94: 36, 97: 26, 99: 28, 101: 30, 103: 28, 105: 28,
+  106: 20, 107: 20, 110: 35, 112: 42, 117: 32, 119: 33, 121: 28,
+  124: 30, 125: 30, 126: 30, 130: 20,
+  134: 25, 135: 25, 136: 25, 139: 40, 141: 40,
+  148: 30, 149: 55,
+  // Gen 2
+  153: 16, 154: 32, 156: 14, 157: 36, 159: 18, 160: 30,
+  162: 15, 164: 20, 166: 18, 168: 22, 169: 30, 171: 27, 176: 18, 178: 25,
+  180: 15, 181: 30, 182: 32, 184: 18, 186: 36, 188: 18, 189: 27, 192: 25,
+  195: 20, 196: 25, 197: 25, 199: 37, 205: 31, 208: 30, 210: 23, 212: 30,
+  217: 30, 219: 38, 221: 33, 224: 25, 229: 24, 230: 40, 232: 25, 233: 30, 237: 20,
+  242: 30, 247: 30, 248: 55,
+  // Gen 3
+  253: 16, 254: 36, 256: 16, 257: 36, 259: 16, 260: 36,
+  262: 18, 264: 20, 266: 7, 267: 10, 268: 7, 269: 10,
+  271: 14, 272: 28, 274: 14, 275: 28, 277: 22, 279: 25,
+  281: 20, 282: 30, 284: 22, 286: 23, 288: 18, 289: 36, 291: 20, 292: 20,
+  294: 20, 295: 40, 297: 24, 301: 25, 305: 32, 306: 42, 308: 37, 310: 26,
+  317: 26, 319: 30, 321: 40, 323: 33, 326: 32, 329: 35, 330: 45, 332: 32, 334: 35,
+  340: 30, 342: 30, 344: 36, 346: 40, 348: 40, 350: 30, 354: 37, 356: 37,
+  362: 42, 364: 32, 365: 44, 367: 30, 368: 30,
+  372: 30, 373: 50, 375: 20, 376: 45,
+  // Gen 4
+  388: 18, 389: 32, 391: 14, 392: 36, 394: 16, 395: 36,
+  397: 14, 398: 34, 400: 15, 402: 10, 404: 15, 405: 30, 407: 25,
+  409: 30, 411: 30, 413: 20, 414: 20, 416: 21, 419: 26, 421: 25, 423: 30,
+  424: 32, 426: 28, 428: 22, 429: 30, 430: 30, 432: 38, 435: 34, 437: 33,
+  444: 24, 445: 48, 448: 22, 450: 34, 452: 40, 454: 37, 457: 31, 460: 40,
+  461: 30, 462: 38, 463: 33, 464: 48, 465: 38, 466: 40, 467: 40, 468: 32,
+  469: 33, 470: 25, 471: 25, 472: 30, 473: 40, 474: 40, 475: 30, 476: 35, 477: 45, 478: 42,
+  // Gen 5
+  496: 17, 497: 36, 499: 17, 500: 36, 502: 17, 503: 36,
+  505: 20, 507: 16, 508: 32, 510: 20, 512: 22, 514: 22, 516: 22,
+  518: 25, 520: 21, 521: 32, 523: 27, 525: 25, 526: 40, 528: 22, 530: 31,
+  533: 25, 534: 40, 536: 25, 537: 36, 541: 20, 542: 30, 544: 22, 545: 30,
+  547: 25, 549: 25, 552: 29, 553: 40, 555: 35, 558: 34, 560: 39, 563: 34,
+  565: 37, 567: 37, 569: 36, 571: 30, 573: 25, 575: 32, 576: 41, 578: 32, 579: 41,
+  581: 35, 583: 35, 584: 47, 586: 34, 589: 30, 591: 39, 593: 40, 596: 36, 598: 40,
+  600: 38, 601: 49, 603: 39, 604: 48, 606: 42, 608: 41, 609: 48,
+  611: 38, 612: 48, 614: 37, 617: 30, 620: 50, 623: 43, 625: 52, 628: 54, 630: 54,
+  634: 50, 635: 64, 637: 59,
+  // Gen 6
+  651: 16, 652: 36, 654: 16, 655: 36, 657: 16, 658: 36,
+  660: 20, 662: 17, 663: 35, 665: 9, 666: 12, 668: 35, 670: 19, 671: 32,
+  673: 32, 675: 32, 678: 25,
+  680: 35, 681: 35, // Honedge -> Doublade (Lv. 35) -> Aegislash (Dusk Stone)
+  683: 30, 685: 30, 687: 30, 689: 39, 691: 48, 693: 37, 695: 30, 697: 39, 699: 39,
+  700: 25, 705: 40, 706: 50, 709: 30, 711: 30, 713: 37, 715: 48,
+  // Gen 7
+  723: 17, 724: 34, 726: 17, 727: 34, 729: 17, 730: 34,
+  732: 14, 733: 28, 735: 20, 737: 20, 738: 35, 740: 35, 743: 25, 745: 25,
+  748: 38, 750: 30, 752: 22, 754: 34, 756: 24, 758: 33, 760: 27, 762: 18, 763: 29,
+  768: 30, 770: 42, 773: 35, 783: 35, 784: 45, 790: 43, 791: 53, 792: 53, 804: 40, 809: 40,
+  // Gen 8
+  811: 16, 812: 35, 814: 16, 815: 35, 817: 16, 818: 35,
+  820: 24, 822: 18, 823: 38, 825: 10, 826: 30, 828: 18, 830: 20, 832: 24, 834: 22, 836: 25,
+  838: 18, 839: 34, 841: 25, 842: 25, 844: 36, 847: 26, 849: 30, 851: 28, 853: 35, 855: 30,
+  857: 32, 858: 42, 860: 32, 861: 42, 862: 35, 863: 28, 864: 38, 865: 30, 866: 42, 867: 34,
+  869: 25, 873: 25, 879: 34, 886: 50, 887: 60,
+  892: 30, 899: 35, 900: 35, 901: 40, 902: 35, 903: 35, 904: 35,
+  // Gen 9
+  907: 16, 908: 36, 910: 16, 911: 36, 913: 16, 914: 36,
+  916: 18, 918: 15, 920: 24, 922: 18, 923: 32, 925: 25, 927: 26, 929: 25, 930: 35,
+  933: 24, 934: 38, 936: 35, 937: 35, 939: 25, 941: 25, 943: 30, 945: 28, 947: 30, 949: 30,
+  952: 28, 954: 30, 956: 35, 958: 24, 959: 38, 961: 26, 964: 38, 966: 40,
+  970: 35, 972: 30, 975: 35, 979: 35, 980: 20, 981: 32, 982: 32, 983: 52,
+  997: 35, 998: 54, 1000: 40, 1011: 30, 1013: 30, 1018: 40, 1019: 40,
+};
+
+export function getMinSpawnLevel(id: number): number {
+  if (MIN_EVOLUTION_LEVEL[id]) return MIN_EVOLUTION_LEVEL[id];
+  if (ULTRA_BEAST_IDS.has(id) || PARADOX_IDS.has(id)) return 50;
+  if (EVOLUTION_SPECIES_IDS.has(id)) return 16;
+  return 1;
+}
+
+export function getPokemonClassification(id: number) {
+  const isLegendary = LEGENDARY_IDS.has(id);
+  const isMythical = MYTHICAL_IDS.has(id);
+  const isPseudoLegendary = PSEUDO_LEGENDARY_IDS.has(id);
+  const isUltraBeast = ULTRA_BEAST_IDS.has(id);
+  const isParadox = PARADOX_IDS.has(id);
+  const isRestricted = isLegendary || isMythical;
+  return {
+    isLegendary,
+    isMythical,
+    isPseudoLegendary,
+    isUltraBeast,
+    isParadox,
+    isRestricted,
+  };
+}
 
 // Well known types for key Pokémon
 const KNOWN_TYPE_MAPPINGS: Record<number, PokemonType[]> = {
@@ -244,7 +404,11 @@ import { STARTERS_AND_POKEMON_DATABASE } from './startersAndPokemon';
 NATIONAL_POKEDEX_INDEX.forEach((entry) => {
   entry.isPseudoLegendary = PSEUDO_LEGENDARY_IDS.has(entry.id);
   entry.isRestricted = RESTRICTED_LEGENDARY_IDS.has(entry.id);
+  entry.isMythical = MYTHICAL_IDS.has(entry.id);
+  entry.isUltraBeast = ULTRA_BEAST_IDS.has(entry.id);
+  entry.isParadox = PARADOX_IDS.has(entry.id);
   entry.isStage1Basic = !EVOLUTION_SPECIES_IDS.has(entry.id);
+  entry.minSpawnLevel = getMinSpawnLevel(entry.id);
 
   if (KNOWN_NAMES[entry.id]) {
     entry.displayName = KNOWN_NAMES[entry.id];
