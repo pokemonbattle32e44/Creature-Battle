@@ -31,7 +31,16 @@ import {
   serverTimestamp,
 } from 'firebase/firestore';
 import firebaseConfigJson from '../../firebase-applet-config.json';
-import { PokemonInstance, GameEvent, BroadcastEncounter, GameMission } from '../types/pokemon';
+import {
+  PokemonInstance,
+  GameEvent,
+  BroadcastEncounter,
+  GameMission,
+  RaidDailyConfig,
+  RaidLockedRoll,
+  RaidRoom,
+  RaidInvite,
+} from '../types/pokemon';
 
 // Initialize Firebase
 const firebaseConfig = {
@@ -83,7 +92,10 @@ export interface UserCloudData {
   favoritePokemonId?: number;
   battlePassXp?: number;
   claimedBattlePassTiers?: number[];
+  pendingBattlePassEncounters?: PokemonInstance[];
   missionProgress?: Record<string, { current: number; completed: boolean; claimed: boolean }>;
+  raidCooldownUntil?: number;
+  lockedRaidRoll?: RaidLockedRoll | null;
   createdAt: string;
   lastLogin: string;
 }
@@ -518,4 +530,138 @@ export async function deleteMission(missionId: string): Promise<void> {
   const docRef = doc(db, 'missions', missionId);
   await deleteDoc(docRef);
 }
+
+// ============================================================
+// RAIDS SYSTEM (Co-op up to 10 players + Daily/Timed Admin Pool)
+// ============================================================
+
+export function subscribeRaidConfig(callback: (config: RaidDailyConfig | null) => void) {
+  try {
+    const configRef = doc(db, 'system', 'raid_config');
+    return onSnapshot(
+      configRef,
+      (snap) => {
+        if (!snap.exists()) {
+          callback(null);
+          return;
+        }
+        callback(snap.data() as RaidDailyConfig);
+      },
+      (err) => console.warn('Raid config snapshot error:', err)
+    );
+  } catch (e) {
+    console.warn('Failed to subscribe to raid config:', e);
+    return () => {};
+  }
+}
+
+export async function saveRaidConfig(config: RaidDailyConfig): Promise<void> {
+  const configRef = doc(db, 'system', 'raid_config');
+  await setDoc(configRef, sanitizeData({ ...config, updatedAt: new Date().toISOString() }));
+}
+
+export async function clearRaidConfig(): Promise<void> {
+  const configRef = doc(db, 'system', 'raid_config');
+  await deleteDoc(configRef);
+}
+
+export function subscribeOpenRaids(callback: (raids: RaidRoom[]) => void) {
+  try {
+    const raidsRef = collection(db, 'raids');
+    const q = query(raidsRef, where('status', '==', 'lobby'), limit(20));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: RaidRoom[] = [];
+        snap.forEach((d) => {
+          list.push({ ...(d.data() as Omit<RaidRoom, 'id'>), id: d.id });
+        });
+        callback(list.sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')));
+      },
+      (err) => console.warn('Open raids snapshot error:', err)
+    );
+  } catch (e) {
+    console.warn('Failed to subscribe to open raids:', e);
+    return () => {};
+  }
+}
+
+export function subscribeRaidRoom(raidId: string, callback: (raid: RaidRoom | null) => void) {
+  const raidRef = doc(db, 'raids', raidId);
+  return onSnapshot(
+    raidRef,
+    (snap) => {
+      if (!snap.exists()) {
+        callback(null);
+        return;
+      }
+      callback({ ...(snap.data() as Omit<RaidRoom, 'id'>), id: snap.id });
+    },
+    (err) => console.warn('Raid room snapshot error:', err)
+  );
+}
+
+export async function createRaidRoom(room: RaidRoom): Promise<void> {
+  const raidRef = doc(db, 'raids', room.id);
+  await setDoc(raidRef, sanitizeData(room));
+}
+
+export async function updateRaidRoom(raidId: string, partial: Partial<RaidRoom>): Promise<void> {
+  const raidRef = doc(db, 'raids', raidId);
+  await updateDoc(raidRef, sanitizeData({ ...partial, updatedAt: new Date().toISOString() }));
+}
+
+export async function fetchRaidRoom(raidId: string): Promise<RaidRoom | null> {
+  const raidRef = doc(db, 'raids', raidId.trim().toUpperCase());
+  const snap = await getDoc(raidRef);
+  if (!snap.exists()) return null;
+  return { ...(snap.data() as Omit<RaidRoom, 'id'>), id: snap.id };
+}
+
+export async function sendRaidInvite(invite: Omit<RaidInvite, 'id' | 'status' | 'createdAt'>): Promise<void> {
+  await addDoc(collection(db, 'raidInvites'), sanitizeData({
+    ...invite,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+  }));
+}
+
+export function subscribeRaidInvites(uid: string, callback: (invites: RaidInvite[]) => void) {
+  try {
+    const ref = collection(db, 'raidInvites');
+    const q = query(ref, where('toUid', '==', uid), where('status', '==', 'pending'), limit(15));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: RaidInvite[] = [];
+        snap.forEach((d) => {
+          list.push({ ...(d.data() as Omit<RaidInvite, 'id'>), id: d.id });
+        });
+        callback(list);
+      },
+      (err) => console.warn('Raid invites snapshot error:', err)
+    );
+  } catch (e) {
+    console.warn('Failed to subscribe to raid invites:', e);
+    return () => {};
+  }
+}
+
+export async function respondRaidInvite(inviteId: string, status: 'accepted' | 'declined'): Promise<void> {
+  await updateDoc(doc(db, 'raidInvites', inviteId), { status });
+}
+
+export async function saveUserRaidState(
+  uid: string,
+  state: { raidCooldownUntil?: number; lockedRaidRoll?: RaidLockedRoll | null }
+): Promise<void> {
+  if (!uid) return;
+  try {
+    const userRef = doc(db, 'users', uid);
+    await setDoc(userRef, sanitizeData(state), { merge: true });
+  } catch (e) {
+    console.warn('Failed to persist raid state to cloud:', e);
+  }
+}
+
 

@@ -109,6 +109,48 @@
         "detail": { "type": "string" },
         "timestamp": { "type": "string" }
       }
+    },
+    "raids": {
+      "title": "Raids",
+      "description": "Cooperative multiplayer raid lobbies and turn-based boss battles (up to 10 players)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "hostUid": { "type": "string" },
+        "hostNickname": { "type": "string" },
+        "boss": { "type": "object" },
+        "bossMaxHp": { "type": "number" },
+        "bossCurrentHp": { "type": "number" },
+        "isMegaRaid": { "type": "boolean" },
+        "megaFormId": { "type": "string" },
+        "rewardMegaStoneId": { "type": "string" },
+        "cooldownMinutes": { "type": "number" },
+        "maxPlayers": { "type": "number" },
+        "participants": { "type": "object" },
+        "participantOrder": { "type": "array" },
+        "status": { "type": "string" },
+        "lobbyExpiresAt": { "type": "number" },
+        "phase": { "type": "string" },
+        "turn": { "type": "number" },
+        "logs": { "type": "array" },
+        "createdAt": { "type": "string" }
+      }
+    },
+    "raidInvites": {
+      "title": "Raid Invites",
+      "description": "Direct friend invitations to cooperative raid rooms",
+      "type": "object",
+      "properties": {
+        "raidId": { "type": "string" },
+        "bossName": { "type": "string" },
+        "bossSpeciesId": { "type": "number" },
+        "bossIsMega": { "type": "boolean" },
+        "fromUid": { "type": "string" },
+        "fromNickname": { "type": "string" },
+        "toUid": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string" }
+      }
     }
   }
 }

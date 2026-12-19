@@ -12,6 +12,7 @@ import {
   MegaEvolutionConfig,
 } from '../types/pokemon';
 import { getMove, MOVES_DATABASE } from '../data/movesData';
+import { getMaxMoveMeta } from '../data/dynamax';
 import { getTypeEffectiveness } from '../data/typeChart';
 import { STARTERS_AND_POKEMON_DATABASE, getSpriteUrls } from '../data/startersAndPokemon';
 import { getPokemonClassification } from '../data/nationalPokedex';
@@ -430,6 +431,13 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     isTerastallized: !!pkmn.isTerastallized,
     isMega: !!pkmn.isMega,
     megaFormId: pkmn.megaFormId,
+    originalFormBeforeMega: pkmn.originalFormBeforeMega,
+    canDynamax: !!pkmn.canDynamax,
+    isGigantamax: !!pkmn.isGigantamax,
+    isTitan: !!pkmn.isTitan,
+    isDynamax: !!pkmn.isDynamax,
+    dynamaxTurnsLeft: pkmn.dynamaxTurnsLeft,
+    originalHpBeforeDynamax: pkmn.originalHpBeforeDynamax,
     heldItem: pkmn.heldItem,
   };
 }
@@ -516,7 +524,11 @@ export function calculateDamage(
   weather: WeatherType = 'none',
   terrain: TerrainType = 'none'
 ): DamageResult {
-  const move = getMove(moveId);
+  const baseMove = getMove(moveId);
+  const maxMeta = attacker.isDynamax ? getMaxMoveMeta(baseMove) : null;
+  const move = maxMeta && !maxMeta.isGuard
+    ? { ...baseMove, name: maxMeta.name, power: maxMeta.power, accuracy: 101 }
+    : baseMove;
 
   // Psychic Terrain blocks priority moves against grounded targets
   const isTargetGrounded = !defender.types.includes('flying') && defender.ability !== 'Levitate';
@@ -531,8 +543,8 @@ export function calculateDamage(
     };
   }
 
-  // Accuracy check
-  if (move.accuracy <= 100) {
+  // Accuracy check (Max Moves never miss)
+  if (!attacker.isDynamax && move.accuracy <= 100) {
     let accMult = getAccuracyMultiplier(
       attacker.statStages.accuracy || 0,
       defender.statStages.evasion || 0
@@ -745,6 +757,19 @@ export function applyMegaEvolution(pokemon: PokemonInstance, megaConfig: MegaEvo
     spd: calculateStat(megaConfig.baseStats.spd, pokemon.level, false, ivs.spd, evs.spd, getNatureMultiplier(nature, 'spd')),
   };
 
+  const formIdMatch = megaConfig.sprites.front.match(/\/(\d+)\.(?:gif|png)(?:\?.*)?$/i);
+  const megaFormNum = formIdMatch ? formIdMatch[1] : null;
+  const shinyPath = pokemon.isShiny ? 'shiny/' : '';
+  const megaFront = megaFormNum
+    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${shinyPath}${megaFormNum}.gif`
+    : megaConfig.sprites.front;
+  const megaBack = megaFormNum
+    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${shinyPath}${megaFormNum}.gif`
+    : megaConfig.sprites.back;
+  const megaArtwork = megaFormNum
+    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${shinyPath}${megaFormNum}.png`
+    : pokemon.sprites.artwork;
+
   return {
     ...pokemon,
     name: megaConfig.id,
@@ -755,10 +780,11 @@ export function applyMegaEvolution(pokemon: PokemonInstance, megaConfig: MegaEvo
     ability: megaConfig.ability,
     sprites: {
       ...pokemon.sprites,
-      front: megaConfig.sprites.front,
-      back: megaConfig.sprites.back,
-      animatedFront: megaConfig.sprites.animatedFront || megaConfig.sprites.front,
-      animatedBack: megaConfig.sprites.animatedBack || megaConfig.sprites.back,
+      front: megaFront,
+      back: megaBack,
+      animatedFront: megaFront,
+      animatedBack: megaBack,
+      artwork: megaArtwork,
     },
     isMega: true,
     megaFormId: megaConfig.id,

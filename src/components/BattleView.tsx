@@ -31,6 +31,9 @@ import {
   createPokemonInstance,
 } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
+import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
+import { DynamaxOverlay } from './DynamaxOverlay';
+import { TransformationOverlay, TransformationEvent } from './TransformationOverlay';
 import { getBiomeConfig } from '../data/environments';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT, getTypeEffectiveness } from '../data/typeChart';
@@ -74,13 +77,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const [weather, setWeather] = useState<WeatherType>('none');
   const [weatherTurns, setWeatherTurns] = useState(0);
 
-  // Mega Evolution & Terastallization state (1 per battle)
+  // Mega Evolution, Terastallization & Dynamax state (1 per battle)
   const [megaEvolvedThisBattle, setMegaEvolvedThisBattle] = useState(false);
   const [isMegaPending, setIsMegaPending] = useState(false);
   const [terastallizedThisBattle, setTerastallizedThisBattle] = useState(false);
   const [isTeraPending, setIsTeraPending] = useState(false);
   const [isTeraShining, setIsTeraShining] = useState(false);
   const [isMegaAura, setIsMegaAura] = useState(false);
+  const [dynamaxUsedThisBattle, setDynamaxUsedThisBattle] = useState(false);
+  const [isDynamaxPending, setIsDynamaxPending] = useState(false);
 
   // Interface state
   const [battleMenu, setBattleMenu] = useState<'main' | 'fight' | 'bag' | 'switch'>('main');
@@ -106,6 +111,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   // Defeat animation & Boss reveal states
   const [faintingTarget, setFaintingTarget] = useState<'player' | 'enemy' | null>(null);
   const [isRevealingBoss, setIsRevealingBoss] = useState<'ghost' | 'missingno' | null>(null);
+  const [transformEvent, setTransformEvent] = useState<TransformationEvent | null>(null);
 
   const activePlayer = team[activePlayerIndex];
 
@@ -271,13 +277,21 @@ export const BattleView: React.FC<BattleViewProps> = ({
       const availableMega = getAvailableMegaEvolution(activePlayer.pokedexId, activePlayer.heldItem, userInventory);
       if (availableMega) {
         setIsMegaAura(true);
-        soundEngine.playLevelUp();
         const megaInstance = applyMegaEvolution(updatedTeam[activePlayerIndex], availableMega);
+        setTransformEvent({
+          type: 'mega',
+          pokemonName: megaInstance.displayName,
+          spriteUrl: getPokemonDisplaySprite(megaInstance, 'front', spriteStyle),
+        });
+        soundEngine.playLevelUp();
+        soundEngine.playCry(megaInstance.pokedexId);
         updatedTeam[activePlayerIndex] = megaInstance;
+        setTeam([...updatedTeam]);
         setMegaEvolvedThisBattle(true);
         setIsMegaPending(false);
         addLog(`💥 O Mega Bracelete ressoou com ${availableMega.requiredMegaStone}! ${activePlayer.displayName} Mega Evoluiu para ${availableMega.name}!`);
-        await delay(900);
+        await delay(1300);
+        setTransformEvent(null);
         setIsMegaAura(false);
       }
     }
@@ -289,12 +303,36 @@ export const BattleView: React.FC<BattleViewProps> = ({
       confetti({ particleCount: 35, spread: 70, origin: { x: 0.25, y: 0.65 } });
       const teraInstance = applyTerastallization(updatedTeam[activePlayerIndex]);
       updatedTeam[activePlayerIndex] = teraInstance;
+      setTeam([...updatedTeam]);
       setTerastallizedThisBattle(true);
       setIsTeraPending(false);
       onUseTeraOrb?.();
       addLog(`💎 O Orbe Tera cristalizou ${activePlayer.displayName} no tipo ${activePlayer.teraType?.toUpperCase()}!`);
       await delay(900);
       setIsTeraShining(false);
+    }
+
+    // Execute Dynamax if activated (only for Pokémon caught in Dynamax Raids)
+    if (isDynamaxPending && updatedTeam[activePlayerIndex].canDynamax && !updatedTeam[activePlayerIndex].isMega) {
+      const dmaxInstance = applyDynamax(updatedTeam[activePlayerIndex]);
+      setTransformEvent({
+        type: dmaxInstance.isGigantamax ? 'gigantamax' : 'dynamax',
+        pokemonName: dmaxInstance.displayName,
+        spriteUrl: getPokemonDisplaySprite(dmaxInstance, 'front', spriteStyle),
+      });
+      soundEngine.playLevelUp();
+      soundEngine.playCry(dmaxInstance.pokedexId);
+      updatedTeam[activePlayerIndex] = dmaxInstance;
+      setTeam([...updatedTeam]);
+      setDynamaxUsedThisBattle(true);
+      setIsDynamaxPending(false);
+      addLog(
+        dmaxInstance.isGigantamax
+          ? `☁️🔴 Energia Dynamax transbordou! ${activePlayer.displayName} atingiu sua forma GIGANTAMAX! (HP dobrado por 3 turnos)`
+          : `☁️🔴 Energia Dynamax envolveu ${activePlayer.displayName}! Ele ficou GIGANTE! (HP dobrado por 3 turnos)`
+      );
+      await delay(1350);
+      setTransformEvent(null);
     }
 
     setTeam(updatedTeam);
@@ -320,22 +358,22 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
     if (playerGoesFirst) {
       // Player attacks first
-      const enemyDefeated = await executeAttack(activePlayerIndex, 'player', moveId, true);
+      const enemyDefeated = await executeAttack(activePlayerIndex, 'player', moveId, true, currentCombatPlayer);
       if (!enemyDefeated && enemy.currentHp > 0) {
         await delay(1000);
-        await executeAttack(activePlayerIndex, 'enemy', enemyMove.id, false);
+        await executeAttack(activePlayerIndex, 'enemy', enemyMove.id, false, currentCombatPlayer);
       }
     } else {
       // Enemy attacks first
-      const playerDefeated = await executeAttack(activePlayerIndex, 'enemy', enemyMove.id, false);
-      if (!playerDefeated && activePlayer.currentHp > 0) {
+      const playerDefeated = await executeAttack(activePlayerIndex, 'enemy', enemyMove.id, false, currentCombatPlayer);
+      if (!playerDefeated && currentCombatPlayer.currentHp > 0) {
         await delay(1000);
-        await executeAttack(activePlayerIndex, 'player', moveId, true);
+        await executeAttack(activePlayerIndex, 'player', moveId, true, currentCombatPlayer);
       }
     }
 
     // End of turn status damage / weather / item / terrain checks
-    await handleEndOfTurnEffects();
+    await handleEndOfTurnEffects(currentCombatPlayer);
 
     setIsAnimating(false);
   };
@@ -392,10 +430,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
     pIndex: number,
     attackerType: 'player' | 'enemy',
     moveId: string,
-    isPlayerAttacker: boolean
+    isPlayerAttacker: boolean,
+    playerOverride?: PokemonInstance
   ): Promise<boolean> => {
-    let attacker = isPlayerAttacker ? team[pIndex] : enemy;
-    let defender = isPlayerAttacker ? enemy : team[pIndex];
+    const playerRef = playerOverride || team[pIndex];
+    let attacker = isPlayerAttacker ? playerRef : enemy;
+    let defender = isPlayerAttacker ? enemy : playerRef;
 
     if (attacker.currentHp <= 0) return false;
 
@@ -455,9 +495,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           const newHp = Math.max(0, attacker.currentHp - selfDamage);
           addLog(`${attacker.displayName} se machucou na sua confusão! (-${selfDamage} HP)`);
           if (isPlayerAttacker) {
-            const updatedTeam = [...team];
-            updatedTeam[pIndex].currentHp = newHp;
-            setTeam(updatedTeam);
+            setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, currentHp: newHp } : pk)));
           } else {
             setEnemy((prev) => ({ ...prev, currentHp: newHp }));
           }
@@ -466,8 +504,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
       }
     }
 
-    // Trigger attack lunge animation
+    // Trigger attack lunge animation + authentic cry
     setAttackerLunge(isPlayerAttacker ? 'player' : 'enemy');
+    soundEngine.playCry(attacker.pokedexId);
     soundEngine.playHit(move.category === 'special' ? 'super' : 'physical');
 
     // MissingNO attack glitches defender sprite
@@ -502,10 +541,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
       return false;
     }
 
-    // Handle Protect move
-    if (move.volatileEffect?.effect === 'protect') {
+    // Handle Protect / Max Guard move
+    const maxMetaForAttack = attacker.isDynamax ? getMaxMoveMeta(move) : null;
+    if (move.volatileEffect?.effect === 'protect' || maxMetaForAttack?.isGuard) {
       attacker.protected = true;
-      addLog(`${attacker.displayName} se protegeu com um escudo de energia!`);
+      addLog(
+        maxMetaForAttack?.isGuard
+          ? `🛡️ ${attacker.displayName} usou Max Guard e ergueu uma barreira gigante!`
+          : `${attacker.displayName} se protegeu com um escudo de energia!`
+      );
       return false;
     }
 
@@ -546,7 +590,20 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
     // Damage Calculation
     let result = calculateDamage(attacker, defender, moveId, weather);
-    addLog(result.logMessage);
+    const maxMetaBonus = attacker.isDynamax ? getMaxMoveMeta(move) : null;
+    if (maxMetaBonus && !maxMetaBonus.isGuard && maxMetaBonus.statChange && result.damage > 0) {
+      const bonus = applyMaxMoveStatBonus(attacker, defender, maxMetaBonus);
+      if (isPlayerAttacker) {
+        setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, statStages: bonus.attacker.statStages } : pk)));
+        setEnemy((prev) => ({ ...prev, statStages: bonus.defender.statStages }));
+      } else {
+        setEnemy((prev) => ({ ...prev, statStages: bonus.attacker.statStages }));
+        setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, statStages: bonus.defender.statStages } : pk)));
+      }
+      addLog(`${result.logMessage}${bonus.note}`);
+    } else {
+      addLog(result.logMessage);
+    }
 
     if (result.missed) return false;
 
@@ -625,9 +682,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         const newAttackerHp = Math.max(0, attacker.currentHp - recoilDamage);
         addLog(`${attacker.displayName} sofreu ${recoilDamage} HP de dano de recuo!`);
         if (isPlayerAttacker) {
-          const updatedTeam = [...team];
-          updatedTeam[pIndex].currentHp = newAttackerHp;
-          setTeam(updatedTeam);
+          setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, currentHp: newAttackerHp } : pk)));
         } else {
           setEnemy((prev) => ({ ...prev, currentHp: newAttackerHp }));
         }
@@ -639,9 +694,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         const newAttackerHp = Math.min(attacker.maxHp, attacker.currentHp + drainHeal);
         addLog(`${attacker.displayName} drenou ${drainHeal} HP do inimigo!`);
         if (isPlayerAttacker) {
-          const updatedTeam = [...team];
-          updatedTeam[pIndex].currentHp = newAttackerHp;
-          setTeam(updatedTeam);
+          setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, currentHp: newAttackerHp } : pk)));
         } else {
           setEnemy((prev) => ({ ...prev, currentHp: newAttackerHp }));
         }
@@ -670,27 +723,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
             return false;
           }
 
-          // Trigger smooth defeat animation
+          // Trigger smooth defeat animation and keep enemy fallen until battle ends
           setFaintingTarget('enemy');
+          soundEngine.playCry(enemy.pokedexId);
           soundEngine.playFaint();
           addLog(`${enemy.displayName} desmaiou!`);
-          await delay(900);
-          setFaintingTarget(null);
+          await delay(950);
           await handleVictory();
           return true;
         }
       } else {
-        const updatedTeam = [...team];
-        updatedTeam[pIndex] = { ...updatedTeam[pIndex], currentHp: newDefenderHp };
-        setTeam(updatedTeam);
+        setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, currentHp: newDefenderHp } : pk)));
 
         if (newDefenderHp <= 0) {
-          // Trigger smooth player defeat animation
+          // Trigger smooth player defeat animation and keep fallen until switched out
           setFaintingTarget('player');
+          soundEngine.playCry(activePlayer.pokedexId);
           soundEngine.playFaint();
           addLog(`${activePlayer.displayName} desmaiou!`);
-          await delay(900);
-          setFaintingTarget(null);
+          await delay(950);
           checkPlayerFainted();
           return true;
         }
@@ -718,10 +769,19 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
         if (isSelfTarget) {
           if (isPlayerAttacker) {
-            const updatedTeam = [...team];
-            const currentStage = updatedTeam[pIndex].statStages[sc.stat] || 0;
-            updatedTeam[pIndex].statStages[sc.stat] = Math.max(-6, Math.min(6, currentStage + sc.stages));
-            setTeam(updatedTeam);
+            setTeam((prev) =>
+              prev.map((pk, idx) => {
+                if (idx !== pIndex) return pk;
+                const currentStage = pk.statStages[sc.stat] || 0;
+                return {
+                  ...pk,
+                  statStages: {
+                    ...pk.statStages,
+                    [sc.stat]: Math.max(-6, Math.min(6, currentStage + sc.stages)),
+                  },
+                };
+              })
+            );
           } else {
             setEnemy((prev) => {
               const currentStage = prev.statStages[sc.stat] || 0;
@@ -747,10 +807,19 @@ export const BattleView: React.FC<BattleViewProps> = ({
               };
             });
           } else {
-            const updatedTeam = [...team];
-            const currentStage = updatedTeam[pIndex].statStages[sc.stat] || 0;
-            updatedTeam[pIndex].statStages[sc.stat] = Math.max(-6, Math.min(6, currentStage + sc.stages));
-            setTeam(updatedTeam);
+            setTeam((prev) =>
+              prev.map((pk, idx) => {
+                if (idx !== pIndex) return pk;
+                const currentStage = pk.statStages[sc.stat] || 0;
+                return {
+                  ...pk,
+                  statStages: {
+                    ...pk.statStages,
+                    [sc.stat]: Math.max(-6, Math.min(6, currentStage + sc.stages)),
+                  },
+                };
+              })
+            );
           }
         }
 
@@ -773,11 +842,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
         };
 
         if (!isPlayerAttacker) {
-          const updatedTeam = [...team];
-          updatedTeam[pIndex].status = newStatus;
-          updatedTeam[pIndex].statusTurns = newStatus === 'asleep' ? Math.floor(Math.random() * 3) + 1 : 0;
-          updatedTeam[pIndex].toxicCounter = 1;
-          setTeam(updatedTeam);
+          setTeam((prev) =>
+            prev.map((pk, idx) =>
+              idx === pIndex
+                ? {
+                    ...pk,
+                    status: newStatus,
+                    statusTurns: newStatus === 'asleep' ? Math.floor(Math.random() * 3) + 1 : 0,
+                    toxicCounter: 1,
+                  }
+                : pk
+            )
+          );
         } else {
           setEnemy((prev) => ({
             ...prev,
@@ -795,9 +871,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       const healAmount = Math.floor((attacker.maxHp * move.healPercent) / 100);
       const newHp = Math.min(attacker.maxHp, attacker.currentHp + healAmount);
       if (isPlayerAttacker) {
-        const updatedTeam = [...team];
-        updatedTeam[pIndex].currentHp = newHp;
-        setTeam(updatedTeam);
+        setTeam((prev) => prev.map((pk, idx) => (idx === pIndex ? { ...pk, currentHp: newHp } : pk)));
       } else {
         setEnemy((prev) => ({ ...prev, currentHp: newHp }));
       }
@@ -807,8 +881,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
     return false;
   };
 
-  const handleEndOfTurnEffects = async () => {
-    let currPlayer = team[activePlayerIndex];
+  const handleEndOfTurnEffects = async (playerOverride?: PokemonInstance) => {
+    let currPlayer = playerOverride || team[activePlayerIndex];
 
     // End of turn status damage & items for Player
     if (currPlayer.currentHp > 0) {
@@ -839,10 +913,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
       }
 
       if (playerHpChange !== 0) {
-        const newHp = Math.max(0, Math.min(currPlayer.maxHp, currPlayer.currentHp + playerHpChange));
-        const updatedTeam = [...team];
-        updatedTeam[activePlayerIndex].currentHp = newHp;
-        setTeam(updatedTeam);
+        setTeam((prev) =>
+          prev.map((pk, idx) => {
+            if (idx !== activePlayerIndex) return pk;
+            const newHp = Math.max(0, Math.min(pk.maxHp, pk.currentHp + playerHpChange));
+            return { ...pk, currentHp: newHp };
+          })
+        );
       }
     }
 
@@ -874,10 +951,28 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }
       }
     }
+
+    // Decrement Dynamax turn counter for player (reverts after 3 turns)
+    setTeam((prev) => {
+      const curr = prev[activePlayerIndex];
+      if (!curr || !curr.isDynamax) return prev;
+      const nextTurns = (curr.dynamaxTurnsLeft ?? 1) - 1;
+      const copy = [...prev];
+      if (nextTurns <= 0) {
+        copy[activePlayerIndex] = revertDynamax(curr);
+        addLog(`☁️ A energia Dynamax de ${curr.displayName} se dissipou e ele voltou ao tamanho normal!`);
+      } else {
+        copy[activePlayerIndex] = { ...curr, dynamaxTurnsLeft: nextTurns };
+      }
+      return copy;
+    });
   };
 
   const handleVictory = async () => {
     soundEngine.playVictory();
+    if (activePlayer?.pokedexId !== undefined) {
+      setTimeout(() => soundEngine.playCry(activePlayer.pokedexId), 260);
+    }
     confetti({ particleCount: 80, spread: 70, origin: { y: 0.6 } });
 
     // EXP & Money Calculation with active events multiplier
@@ -993,6 +1088,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
     updatedTeam[activePlayerIndex] = player;
     const finalCleanTeam = updatedTeam.map((p) => {
       let cleaned = p;
+      if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
       if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
       if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
       return cleaned;
@@ -1008,6 +1104,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const handleExitBattle = () => {
     const finalCleanTeam = team.map((p) => {
       let cleaned = p;
+      if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
       if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
       if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
       return cleaned;
@@ -1022,6 +1119,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       addLog(`Todos os seus Pokémon desmaiaram! Você correu até o Centro Pokémon...`);
       const healedTeam = team.map((p) => {
         let cleaned = p;
+        if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
         if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
         if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
         return {
@@ -1134,6 +1232,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
       const finalCleanTeam = team.map((p) => {
         let cleaned = p;
+        if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
         if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
         if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
         return cleaned;
@@ -1154,6 +1253,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
   // Switch Active Pokémon
   const handleSwitchPokemon = (idx: number) => {
     if (idx === activePlayerIndex || team[idx].currentHp <= 0) return;
+    // Switching out reverts Dynamax (official rule)
+    if (team[activePlayerIndex]?.isDynamax) {
+      const updated = [...team];
+      updated[activePlayerIndex] = revertDynamax(updated[activePlayerIndex]);
+      setTeam(updated);
+    }
+    setIsDynamaxPending(false);
+    setIsMegaPending(false);
+    setFaintingTarget((prev) => (prev === 'player' ? null : prev));
     soundEngine.playCry(team[idx].pokedexId);
     setActivePlayerIndex(idx);
     const switched = team[idx];
@@ -1175,12 +1283,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
   const biomeConfig = getBiomeConfig(currentBiome);
   const availableMega = getAvailableMegaEvolution(activePlayer.pokedexId, activePlayer.heldItem, userInventory);
-  const canMegaNow = !megaEvolvedThisBattle && !activePlayer.isMega && !!availableMega;
+  const canMegaNow = !megaEvolvedThisBattle && !activePlayer.isMega && !activePlayer.isDynamax && !isDynamaxPending && !!availableMega;
+  const canDynamaxNow = !dynamaxUsedThisBattle && !activePlayer.isDynamax && !activePlayer.isMega && !isMegaPending && Boolean(activePlayer.canDynamax);
   const hasTeraOrb = (userInventory['tera_orb'] || 0) > 0 || teraOrbCharged !== false;
   const canTeraNow = !terastallizedThisBattle && !activePlayer.isTerastallized && hasTeraOrb;
 
   return (
     <div className={`min-h-screen bg-gradient-to-b ${biomeConfig.backgroundGradient} text-slate-100 flex flex-col justify-between p-3 sm:p-6 relative select-none overflow-hidden`}>
+      <TransformationOverlay event={transformEvent} />
       
       {/* Dynamic Ambient Background Effect */}
       <div className="absolute inset-0 pointer-events-none opacity-30 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white/10 via-transparent to-transparent"></div>
@@ -1305,7 +1415,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 ballThrowing ? 'scale-0 transition-all duration-700' : ''
               } ${isIntroAnimating ? 'animate-intro-enemy' : ''} ${
                 attackerLunge === 'enemy' ? 'animate-lunge-enemy' : ''
-              } ${faintingTarget === 'enemy' ? 'animate-faint-defeat' : ''} ${
+              } ${
+                faintingTarget === 'enemy'
+                  ? 'animate-faint-defeat'
+                  : enemy.currentHp <= 0
+                  ? 'animate-faint-stay'
+                  : ''
+              } ${
                 isRevealingBoss === 'ghost' ? 'animate-ghost-reveal' : ''
               } ${isRevealingBoss === 'missingno' ? 'animate-missingno-reveal' : ''} ${
                 isEnemyGlitched ? 'missingno-glitch-victim' : ''
@@ -1361,34 +1477,50 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 <span className="text-[9px] font-black uppercase text-pink-200">MEGA</span>
               </div>
             )}
+            {activePlayer.isDynamax && (
+              <DynamaxOverlay turnsLeft={activePlayer.dynamaxTurnsLeft} isGigantamax={activePlayer.isGigantamax} />
+            )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
-            <img
-              src={getPokemonDisplaySprite(activePlayer, 'back', spriteStyle)}
-              alt={activePlayer.displayName}
-              data-pokemon-sprite="true"
-              referrerPolicy="no-referrer"
-              onError={(e) => {
-                const target = e.currentTarget as HTMLImageElement;
-                const fallback = getPokemonFallbackSprite(activePlayer, 'back', spriteStyle);
-                const frontFallback = getPokemonFallbackSprite(activePlayer, 'front', spriteStyle);
-                if (fallback && target.src !== fallback) {
-                  target.src = fallback;
-                } else if (frontFallback && target.src !== frontFallback) {
-                  target.src = frontFallback;
-                }
-              }}
-              className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 scale-110 transition-all duration-300 ${
-                isIntroAnimating ? 'animate-intro-player' : ''
-              } ${attackerLunge === 'player' ? 'animate-lunge-player' : ''} ${
-                faintingTarget === 'player' ? 'animate-faint-defeat' : ''
-              } ${isPlayerGlitched ? 'missingno-glitch-victim' : ''} ${
-                activePlayer.pokedexId === 0 || activePlayer.name.toLowerCase() === 'missingno' ? 'missingno-pixel-glitch' : ''
-              } ${
-                activePlayer.pokedexId === 9999 || activePlayer.name.toLowerCase() === 'ghost' ? 'ghost-aura' : ''
-              } ${isTeraShining || activePlayer.isTerastallized ? 'drop-shadow-[0_0_20px_rgba(56,189,248,0.8)] filter brightness-110' : ''} ${
-                isMegaAura || activePlayer.isMega ? 'drop-shadow-[0_0_20px_rgba(236,72,153,0.8)] filter contrast-110' : ''
+            <div
+              className={`relative z-10 flex items-center justify-center transition-transform duration-300 ${
+                activePlayer.isDynamax ? 'dynamax-scale-player' : 'scale-110'
               }`}
-            />
+            >
+              <img
+                key={`player_${activePlayer.instanceId}_${activePlayer.isDynamax ? 'dmax' : activePlayer.isMega ? 'mega' : 'base'}`}
+                src={getPokemonDisplaySprite(activePlayer, 'back', spriteStyle)}
+                alt={activePlayer.displayName}
+                data-pokemon-sprite="true"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const fallback = getPokemonFallbackSprite(activePlayer, 'back', spriteStyle);
+                  const frontFallback = getPokemonFallbackSprite(activePlayer, 'front', spriteStyle);
+                  if (fallback && target.src !== fallback) {
+                    target.src = fallback;
+                  } else if (frontFallback && target.src !== frontFallback) {
+                    target.src = frontFallback;
+                  }
+                }}
+                className={`w-32 h-32 sm:w-40 sm:h-40 object-contain transition-all duration-300 ${
+                  activePlayer.isDynamax ? 'dynamax-sprite-effect' : ''
+                } ${
+                  isIntroAnimating ? 'animate-intro-player' : ''
+                } ${attackerLunge === 'player' ? 'animate-lunge-player' : ''} ${
+                  faintingTarget === 'player'
+                    ? 'animate-faint-defeat'
+                    : activePlayer.currentHp <= 0
+                    ? 'animate-faint-stay'
+                    : ''
+                } ${isPlayerGlitched ? 'missingno-glitch-victim' : ''} ${
+                  activePlayer.pokedexId === 0 || activePlayer.name.toLowerCase() === 'missingno' ? 'missingno-pixel-glitch' : ''
+                } ${
+                  activePlayer.pokedexId === 9999 || activePlayer.name.toLowerCase() === 'ghost' ? 'ghost-aura' : ''
+                } ${isTeraShining || activePlayer.isTerastallized ? 'drop-shadow-[0_0_20px_rgba(56,189,248,0.8)] filter brightness-110' : ''} ${
+                  isMegaAura || activePlayer.isMega ? 'drop-shadow-[0_0_20px_rgba(236,72,153,0.8)] filter contrast-110' : ''
+                }`}
+              />
+            </div>
           </div>
 
           {/* Active Player Card */}
@@ -1396,6 +1528,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <div className="flex justify-between items-center text-xs font-bold mb-1">
               <div className="flex items-center gap-1.5 flex-wrap truncate">
                 <span className="capitalize text-white font-extrabold">{activePlayer.displayName}</span>
+                {activePlayer.isDynamax && (
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-gradient-to-r from-red-600 to-rose-500 text-white">
+                    {activePlayer.isGigantamax ? 'G-MAX' : 'D-MAX'}
+                  </span>
+                )}
                 {activePlayer.isMega && (
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-gradient-to-r from-pink-500 to-purple-600 text-white">
                     MEGA
@@ -1573,6 +1710,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   </button>
                 )}
 
+                {/* Dynamax Button (Only Pokémon caught in Dynamax Raids) */}
+                {canDynamaxNow && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setIsDynamaxPending(!isDynamaxPending);
+                    }}
+                    className={`px-3 py-1 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 border transition-all ${
+                      isDynamaxPending
+                        ? 'bg-gradient-to-r from-red-600 via-rose-500 to-pink-600 text-white border-rose-300 shadow-lg shadow-red-600/50 scale-105 ring-2 ring-rose-300 animate-pulse'
+                        : 'bg-slate-800 text-rose-300 border-rose-500/40 hover:bg-slate-700'
+                    }`}
+                  >
+                    <Flame className="w-3.5 h-3.5" />
+                    <span>{isDynamaxPending ? '☁️ DYNAMAX ATIVO' : activePlayer.isGigantamax ? '☁️ GIGANTAMAX' : '☁️ DYNAMAX'}</span>
+                  </button>
+                )}
+
                 {/* Terastallization Button */}
                 {canTeraNow && (
                   <button
@@ -1604,6 +1760,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {activePlayer.moves.map((mInstance, idx) => {
                 const moveData = getMove(mInstance.moveId);
+                const maxMeta = activePlayer.isDynamax || isDynamaxPending ? getMaxMoveMeta(moveData) : null;
+                const displayName = maxMeta ? maxMeta.name : moveData.name;
                 const isOutOfPp = mInstance.pp <= 0;
                 const isStatus = moveData.category === 'status' || !moveData.power;
                 const eff = isStatus ? 1 : getTypeEffectiveness(moveData.type, enemy.types);
@@ -1630,14 +1788,16 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     className={`p-2.5 rounded-xl border text-left flex flex-col justify-between transition-all group ${
                       isOutOfPp
                         ? 'bg-slate-900 border-slate-800 opacity-40 cursor-not-allowed'
+                        : maxMeta
+                        ? 'bg-red-950/60 border-rose-500/60 hover:bg-red-900/60 active:scale-95'
                         : 'bg-slate-800/80 border-slate-700 hover:bg-slate-800 hover:border-emerald-500/60 active:scale-95'
                     }`}
                   >
                     <div className="flex justify-between items-center gap-1">
                       <div className="flex items-center gap-1.5 truncate">
-                        <span className="font-bold text-xs text-white capitalize truncate">{moveData.name}</span>
+                        <span className="font-bold text-xs text-white capitalize truncate">{displayName}</span>
                         <span className="text-[9px] px-1 py-0.2 rounded font-mono font-bold uppercase text-slate-400 bg-slate-950 border border-slate-800 shrink-0">
-                          {moveData.category === 'physical' ? 'Fís' : moveData.category === 'special' ? 'Esp' : 'Sta'}
+                          {maxMeta ? (maxMeta.isGuard ? 'PRO' : `${maxMeta.power}`) : moveData.category === 'physical' ? 'Fís' : moveData.category === 'special' ? 'Esp' : 'Sta'}
                         </span>
                       </div>
                       <span className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase shrink-0 ${TYPE_COLORS[moveData.type].bg} ${TYPE_COLORS[moveData.type].text}`}>

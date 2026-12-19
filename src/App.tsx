@@ -20,6 +20,7 @@ import { MultiplayerPvPView } from './components/MultiplayerPvPView';
 import { BattlePassModal } from './components/BattlePassModal';
 import { MissionsModal, DEFAULT_MISSIONS } from './components/MissionsModal';
 import { SettingsModal } from './components/SettingsModal';
+import { RaidView } from './components/RaidView';
 
 import {
   PokemonBaseData,
@@ -29,6 +30,8 @@ import {
   GameEvent,
   BroadcastEncounter,
   GameMission,
+  RaidDailyConfig,
+  RaidLockedRoll,
   formatPokedexId,
 } from './types/pokemon';
 import { createPokemonInstance, normalizePokemonInstance, ensureUniquePokemonInstances } from './utils/pokemonCalc';
@@ -47,6 +50,8 @@ import {
   subscribeToBroadcastEncounter,
   updateUserPresence,
   subscribeMissions,
+  subscribeRaidConfig,
+  saveUserRaidState,
   UserCloudData,
 } from './utils/firebase';
 
@@ -65,6 +70,7 @@ export default function App() {
     | 'pokedex'
     | 'pvp'
     | 'trade'
+    | 'raids'
   >('starter_select');
 
   const [playerTeam, setPlayerTeam] = useState<PokemonInstance[]>([]);
@@ -90,6 +96,9 @@ export default function App() {
   const [eventsList, setEventsList] = useState<GameEvent[]>([]);
   const [broadcastEncounter, setBroadcastEncounter] = useState<BroadcastEncounter | null>(null);
   const [consumedBroadcastNumber, setConsumedBroadcastNumber] = useState<number | null>(null);
+  const [raidConfig, setRaidConfig] = useState<RaidDailyConfig | null>(null);
+  const [raidCooldownUntil, setRaidCooldownUntil] = useState<number>(0);
+  const [lockedRaidRoll, setLockedRaidRoll] = useState<RaidLockedRoll | null>(null);
 
   // Active battle state
   const [wildPokemon, setWildPokemon] = useState<PokemonInstance | null>(null);
@@ -116,6 +125,7 @@ export default function App() {
   // Battle Pass & Missions State
   const [battlePassXp, setBattlePassXp] = useState<number>(0);
   const [claimedBattlePassTiers, setClaimedBattlePassTiers] = useState<number[]>([]);
+  const [pendingBattlePassEncounters, setPendingBattlePassEncounters] = useState<PokemonInstance[]>([]);
   const [missionsList, setMissionsList] = useState<GameMission[]>([]);
   const [missionProgress, setMissionProgress] = useState<
     Record<string, { current: number; completed: boolean; claimed: boolean }>
@@ -149,6 +159,21 @@ export default function App() {
           setUserCloudProfile(safeProfile);
           if (safeProfile.team.length > 0) setPlayerTeam(safeProfile.team);
           setPcBox(safeProfile.pcBox);
+          if (safeProfile.inventory && Object.keys(safeProfile.inventory).length > 0) {
+            setUserInventory(safeProfile.inventory);
+          }
+          if (Array.isArray(safeProfile.claimedBattlePassTiers)) {
+            setClaimedBattlePassTiers(safeProfile.claimedBattlePassTiers);
+          }
+          if (Array.isArray(safeProfile.pendingBattlePassEncounters)) {
+            setPendingBattlePassEncounters(safeProfile.pendingBattlePassEncounters);
+          }
+          if (safeProfile.raidCooldownUntil) {
+            setRaidCooldownUntil((prev) => Math.max(prev, safeProfile.raidCooldownUntil || 0));
+          }
+          if (safeProfile.lockedRaidRoll !== undefined) {
+            setLockedRaidRoll(safeProfile.lockedRaidRoll || null);
+          }
         } else {
           // Initialize user profile in Firestore
           const newProfile: UserCloudData = {
@@ -269,10 +294,14 @@ export default function App() {
     const unsubMissions = subscribeMissions((missions) => {
       setMissionsList(missions);
     });
+    const unsubRaids = subscribeRaidConfig((cfg) => {
+      setRaidConfig(cfg);
+    });
     return () => {
       unsubEvents();
       unsubBroadcast();
       unsubMissions();
+      unsubRaids();
     };
   }, []);
 
@@ -299,7 +328,12 @@ export default function App() {
 
           if (typeof parsed.battlePassXp === 'number') setBattlePassXp(parsed.battlePassXp);
           if (Array.isArray(parsed.claimedBattlePassTiers)) setClaimedBattlePassTiers(parsed.claimedBattlePassTiers);
+          if (Array.isArray(parsed.pendingBattlePassEncounters)) {
+            setPendingBattlePassEncounters(parsed.pendingBattlePassEncounters);
+          }
           if (parsed.missionProgress) setMissionProgress(parsed.missionProgress);
+          if (typeof parsed.raidCooldownUntil === 'number') setRaidCooldownUntil(parsed.raidCooldownUntil);
+          if (parsed.lockedRaidRoll) setLockedRaidRoll(parsed.lockedRaidRoll);
           
           const partyPokedexIds = parsed.party.map((p) => p.pokedexId);
           const initialSeen = Array.from(new Set([...(parsed.pokedexSeen || []), ...partyPokedexIds]));
@@ -384,7 +418,10 @@ export default function App() {
       teraOrbCharged,
       battlePassXp,
       claimedBattlePassTiers,
+      pendingBattlePassEncounters,
       missionProgress,
+      raidCooldownUntil,
+      lockedRaidRoll,
       lastSavedAt: timestamp,
     };
     localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
@@ -408,6 +445,8 @@ export default function App() {
     setBattlePassXp(0);
     setClaimedBattlePassTiers([]);
     setMissionProgress({});
+    setRaidCooldownUntil(0);
+    setLockedRaidRoll(null);
     setLastSavedAt(null);
     setCurrentView('starter_select');
   };
@@ -626,6 +665,7 @@ export default function App() {
       teraOrbCharged,
       battlePassXp: updatedBpXp,
       claimedBattlePassTiers,
+      pendingBattlePassEncounters,
       missionProgress,
       lastSavedAt: timestamp,
     };
@@ -659,24 +699,10 @@ export default function App() {
       setUserInventory(nextInventory);
     }
 
-    let nextTeam = [...playerTeam];
-    let nextBox = [...pcBox];
-    let nextCaught = [...pokedexCaught];
-    let nextSeen = [...pokedexSeen];
-
+    let nextPendingEncounters = [...pendingBattlePassEncounters];
     if (rewards.pikachuInstance) {
-      const pika = rewards.pikachuInstance;
-      if (nextTeam.length < 6) {
-        nextTeam.push(pika);
-        setPlayerTeam(nextTeam);
-      } else {
-        nextBox.push(pika);
-        setPcBox(nextBox);
-      }
-      if (!nextCaught.includes(pika.pokedexId)) nextCaught.push(pika.pokedexId);
-      if (!nextSeen.includes(pika.pokedexId)) nextSeen.push(pika.pokedexId);
-      setPokedexCaught(nextCaught);
-      setPokedexSeen(nextSeen);
+      nextPendingEncounters.push(rewards.pikachuInstance);
+      setPendingBattlePassEncounters(nextPendingEncounters);
     }
 
     if (userCloudProfile) {
@@ -684,15 +710,137 @@ export default function App() {
         ...userCloudProfile,
         money: nextMoney,
         inventory: nextInventory,
-        team: nextTeam,
-        pcBox: nextBox,
         claimedBattlePassTiers: nextClaimed,
+        pendingBattlePassEncounters: nextPendingEncounters,
       };
       setUserCloudProfile(updatedProfile);
       syncUserToCloud(updatedProfile);
     }
 
-    handleSaveGame();
+    const timestamp = new Date().toISOString();
+    const saveData: UserSaveData = {
+      party: playerTeam,
+      pcBox,
+      pokedollars: nextMoney,
+      inventory: nextInventory,
+      activeIncense,
+      incenseTimers,
+      battlesWon,
+      pokemonCaught,
+      pokedexSeen,
+      pokedexCaught,
+      currentBiome,
+      battleCountInBiome,
+      battlesPerRotation,
+      teraOrbCharged,
+      battlePassXp,
+      claimedBattlePassTiers: nextClaimed,
+      pendingBattlePassEncounters: nextPendingEncounters,
+      missionProgress,
+      raidCooldownUntil,
+      lockedRaidRoll,
+      lastSavedAt: timestamp,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    setLastSavedAt(timestamp);
+  };
+
+  // Launch a single pending Battle Pass encounter
+  const handleLaunchBattlePassEncounter = (index: number) => {
+    const target = pendingBattlePassEncounters[index];
+    if (!target) return;
+
+    const nextPending = pendingBattlePassEncounters.filter((_, i) => i !== index);
+    setPendingBattlePassEncounters(nextPending);
+
+    if (userCloudProfile) {
+      const updatedProfile: UserCloudData = {
+        ...userCloudProfile,
+        pendingBattlePassEncounters: nextPending,
+      };
+      setUserCloudProfile(updatedProfile);
+      syncUserToCloud(updatedProfile);
+    }
+
+    const timestamp = new Date().toISOString();
+    const saveData: UserSaveData = {
+      party: playerTeam,
+      pcBox,
+      pokedollars,
+      inventory: userInventory,
+      activeIncense,
+      incenseTimers,
+      battlesWon,
+      pokemonCaught,
+      pokedexSeen,
+      pokedexCaught,
+      currentBiome,
+      battleCountInBiome,
+      battlesPerRotation,
+      teraOrbCharged,
+      battlePassXp,
+      claimedBattlePassTiers,
+      pendingBattlePassEncounters: nextPending,
+      missionProgress,
+      raidCooldownUntil,
+      lockedRaidRoll,
+      lastSavedAt: timestamp,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    setLastSavedAt(timestamp);
+
+    setIsBattlePassOpen(false);
+    setWildPokemon(target);
+    setCurrentView('grass');
+  };
+
+  // Apply full profile updates (used by Admin, Friends & Auth modals so inventory/pcBox/pokedex never get dropped)
+  const applyFullProfileUpdate = (updated: UserCloudData) => {
+    setUserCloudProfile(updated);
+    const nextTeam = updated.team ? ensureUniquePokemonInstances(updated.team) : playerTeam;
+    const nextBox = updated.pcBox ? ensureUniquePokemonInstances(updated.pcBox) : pcBox;
+    const nextMoney = typeof updated.money === 'number' ? updated.money : pokedollars;
+    const nextInventory = updated.inventory ? { ...updated.inventory } : userInventory;
+    const nextCaught = Array.isArray(updated.pokedexCaught) ? updated.pokedexCaught : pokedexCaught;
+    const nextSeen = Array.isArray(updated.pokedexSeen) ? updated.pokedexSeen : pokedexSeen;
+    const nextPending = Array.isArray(updated.pendingBattlePassEncounters)
+      ? updated.pendingBattlePassEncounters
+      : pendingBattlePassEncounters;
+
+    if (updated.team) setPlayerTeam(nextTeam);
+    if (updated.pcBox) setPcBox(nextBox);
+    if (typeof updated.money === 'number') setPokedollars(nextMoney);
+    if (updated.inventory) setUserInventory(nextInventory);
+    if (Array.isArray(updated.pokedexCaught)) setPokedexCaught(nextCaught);
+    if (Array.isArray(updated.pokedexSeen)) setPokedexSeen(nextSeen);
+    if (Array.isArray(updated.pendingBattlePassEncounters)) setPendingBattlePassEncounters(nextPending);
+
+    const timestamp = new Date().toISOString();
+    const saveData: UserSaveData = {
+      party: nextTeam,
+      pcBox: nextBox,
+      pokedollars: nextMoney,
+      inventory: nextInventory,
+      activeIncense,
+      incenseTimers,
+      battlesWon,
+      pokemonCaught,
+      pokedexSeen: nextSeen,
+      pokedexCaught: nextCaught,
+      currentBiome,
+      battleCountInBiome,
+      battlesPerRotation,
+      teraOrbCharged,
+      battlePassXp,
+      claimedBattlePassTiers,
+      pendingBattlePassEncounters: nextPending,
+      missionProgress,
+      raidCooldownUntil,
+      lockedRaidRoll,
+      lastSavedAt: timestamp,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    setLastSavedAt(timestamp);
   };
 
   // Claim Mission Handler
@@ -907,6 +1055,7 @@ export default function App() {
       {currentView === 'pvp' && (
         <MultiplayerPvPView
           userCloudProfile={effectiveCloudProfile}
+          userInventory={userInventory}
           onUpdateProfile={(updated) => {
             setUserCloudProfile(updated);
             setPokedollars(updated.money);
@@ -925,6 +1074,111 @@ export default function App() {
             setUserCloudProfile(updated);
             setPlayerTeam(updated.team);
             if (updated.pcBox) setPcBox(updated.pcBox);
+          }}
+          onBack={() => setCurrentView('main')}
+        />
+      )}
+
+      {/* Cooperative Raids & Mega Stone Forge View */}
+      {currentView === 'raids' && (
+        <RaidView
+          userCloudProfile={effectiveCloudProfile}
+          playerTeam={playerTeam}
+          pcBox={pcBox}
+          userInventory={userInventory}
+          pokedollars={pokedollars}
+          raidConfig={raidConfig}
+          raidCooldownUntil={raidCooldownUntil}
+          lockedRaidRoll={lockedRaidRoll}
+          isAdmin={isAdmin}
+          onUpdateTeamAndBox={(newTeam, newBox) => {
+            setPlayerTeam(newTeam);
+            setPcBox(newBox);
+            if (userCloudProfile) {
+              const updated = { ...userCloudProfile, team: newTeam, pcBox: newBox };
+              setUserCloudProfile(updated);
+              syncUserToCloud(updated);
+            }
+            handleSaveGame();
+          }}
+          onUpdateInventory={(inv) => {
+            setUserInventory(inv);
+            if (userCloudProfile) {
+              const updated = { ...userCloudProfile, inventory: inv };
+              setUserCloudProfile(updated);
+              syncUserToCloud(updated);
+            }
+            handleSaveGame();
+          }}
+          onRaidRewardClaimed={({ moneyGain, xpGain, updatedInventory, capturedPokemon, cooldownUntil, clearLock }) => {
+            const nextMoney = pokedollars + moneyGain;
+            const nextXp = battlePassXp + xpGain;
+            setPokedollars(nextMoney);
+            setBattlePassXp(nextXp);
+            setUserInventory(updatedInventory);
+
+            let nextTeam = playerTeam;
+            let nextBox = pcBox;
+            let nextCaught = pokedexCaught;
+            let nextSeen = pokedexSeen;
+            let nextCaughtCount = pokemonCaught;
+
+            if (capturedPokemon) {
+              nextCaughtCount = pokemonCaught + 1;
+              setPokemonCaught(nextCaughtCount);
+              if (!pokedexSeen.includes(capturedPokemon.pokedexId)) {
+                nextSeen = [...pokedexSeen, capturedPokemon.pokedexId];
+                setPokedexSeen(nextSeen);
+              }
+              if (!pokedexCaught.includes(capturedPokemon.pokedexId)) {
+                nextCaught = [...pokedexCaught, capturedPokemon.pokedexId];
+                setPokedexCaught(nextCaught);
+              }
+              if (playerTeam.length < 6) {
+                nextTeam = [...playerTeam, capturedPokemon];
+                setPlayerTeam(nextTeam);
+              } else {
+                nextBox = [...pcBox, capturedPokemon];
+                setPcBox(nextBox);
+              }
+            }
+
+            if (typeof cooldownUntil === 'number') {
+              setRaidCooldownUntil(cooldownUntil);
+            }
+            if (clearLock) {
+              setLockedRaidRoll(null);
+            }
+
+            if (userCloudProfile) {
+              const updatedProfile: UserCloudData = {
+                ...userCloudProfile,
+                money: nextMoney,
+                battlePassXp: nextXp,
+                inventory: updatedInventory,
+                team: nextTeam,
+                pcBox: nextBox,
+                pokedexCaught: nextCaught,
+                pokedexSeen: nextSeen,
+                pokedexCount: nextCaught.length,
+                raidCooldownUntil: typeof cooldownUntil === 'number' ? cooldownUntil : raidCooldownUntil,
+                lockedRaidRoll: clearLock ? null : lockedRaidRoll,
+              };
+              setUserCloudProfile(updatedProfile);
+              syncUserToCloud(updatedProfile);
+            }
+            handleSaveGame();
+          }}
+          onUpdateRaidLock={(lock) => {
+            setLockedRaidRoll(lock);
+            handleSaveGame();
+          }}
+          onResetCooldownAdmin={async () => {
+            setRaidCooldownUntil(0);
+            if (effectiveCloudProfile.uid) {
+              await saveUserRaidState(effectiveCloudProfile.uid, { raidCooldownUntil: 0 });
+            }
+            handleSaveGame();
           }}
           onBack={() => setCurrentView('main')}
         />
@@ -1034,11 +1288,7 @@ export default function App() {
         <AuthModal
           currentUser={currentUser}
           userCloudProfile={userCloudProfile}
-          onUpdateProfile={(updated) => {
-            setUserCloudProfile(updated);
-            if (updated.team) setPlayerTeam(updated.team);
-            if (typeof updated.money === 'number') setPokedollars(updated.money);
-          }}
+          onUpdateProfile={applyFullProfileUpdate}
           onClose={() => setIsAuthOpen(false)}
         />
       )}
@@ -1047,11 +1297,7 @@ export default function App() {
       {isFriendsOpen && userCloudProfile && (
         <FriendsAndGiftsModal
           userCloudProfile={userCloudProfile}
-          onUpdateProfile={(updated) => {
-            setUserCloudProfile(updated);
-            if (updated.team) setPlayerTeam(updated.team);
-            if (typeof updated.money === 'number') setPokedollars(updated.money);
-          }}
+          onUpdateProfile={applyFullProfileUpdate}
           onClose={() => setIsFriendsOpen(false)}
         />
       )}
@@ -1067,12 +1313,16 @@ export default function App() {
       {/* Admin Panel Modal */}
       {isAdminPanelOpen && userCloudProfile && (
         <AdminPanelModal
-          userCloudProfile={userCloudProfile}
-          onUpdateProfile={(updated) => {
-            setUserCloudProfile(updated);
-            if (updated.team) setPlayerTeam(updated.team);
-            if (typeof updated.money === 'number') setPokedollars(updated.money);
+          userCloudProfile={{
+            ...userCloudProfile,
+            team: playerTeam,
+            pcBox,
+            money: pokedollars,
+            inventory: userInventory,
+            pokedexCaught,
+            pokedexSeen,
           }}
+          onUpdateProfile={applyFullProfileUpdate}
           onClose={() => setIsAdminPanelOpen(false)}
         />
       )}
@@ -1082,7 +1332,9 @@ export default function App() {
         <BattlePassModal
           currentXp={battlePassXp}
           claimedTiers={claimedBattlePassTiers}
+          pendingEncounters={pendingBattlePassEncounters}
           onClaimTier={handleClaimBattlePassTier}
+          onLaunchEncounter={handleLaunchBattlePassEncounter}
           onStartSpecialEncounter={(wildInstance) => {
             setIsBattlePassOpen(false);
             setWildPokemon(wildInstance);

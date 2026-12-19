@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Trophy,
   Zap,
@@ -227,6 +227,7 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
 interface BattlePassModalProps {
   currentXp: number;
   claimedTiers: number[];
+  pendingEncounters?: PokemonInstance[];
   onClaimTier: (
     tierNum: number,
     rewards: {
@@ -235,6 +236,7 @@ interface BattlePassModalProps {
       pikachuInstance?: PokemonInstance;
     }
   ) => void;
+  onLaunchEncounter?: (index: number) => void;
   onStartSpecialEncounter?: (wildInstance: PokemonInstance) => void;
   onClose: () => void;
 }
@@ -242,10 +244,14 @@ interface BattlePassModalProps {
 export const BattlePassModal: React.FC<BattlePassModalProps> = ({
   currentXp = 0,
   claimedTiers = [],
+  pendingEncounters = [],
   onClaimTier,
+  onLaunchEncounter,
   onStartSpecialEncounter,
   onClose,
 }) => {
+  const [activeTab, setActiveTab] = useState<'rewards' | 'encounters'>('rewards');
+  const [encounterBanner, setEncounterBanner] = useState<string | null>(null);
   // Current tier calculation
   let currentTier = 0;
   for (const t of BATTLE_PASS_TIERS) {
@@ -290,6 +296,11 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
       money: tier.money,
       pikachuInstance,
     });
+
+    if (pikachuInstance) {
+      setEncounterBanner(`⚡ ${pikachuInstance.displayName} enviado para a aba "Encontros"!`);
+      setTimeout(() => setEncounterBanner(null), 5000);
+    }
   };
 
   return (
@@ -365,7 +376,144 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
           </div>
         </div>
 
-        {/* Tiers List */}
+        {/* Tabs: Recompensas / Encontros */}
+        <div className="flex items-center gap-2 mb-3">
+          <button
+            onClick={() => {
+              soundEngine.playClick();
+              setActiveTab('rewards');
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all border ${
+              activeTab === 'rewards'
+                ? 'bg-yellow-500 text-slate-950 border-yellow-400 shadow-md shadow-yellow-500/20'
+                : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:bg-slate-800'
+            }`}
+          >
+            <Trophy className="w-4 h-4" />
+            Recompensas
+          </button>
+          <button
+            onClick={() => {
+              soundEngine.playClick();
+              setActiveTab('encounters');
+            }}
+            className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all border ${
+              activeTab === 'encounters'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-md shadow-amber-500/20'
+                : pendingEncounters.length > 0
+                ? 'bg-amber-950/40 text-amber-300 border-amber-500/50 hover:bg-amber-900/40'
+                : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:bg-slate-800'
+            }`}
+          >
+            <Sparkles className="w-4 h-4" />
+            Encontros ({pendingEncounters.length})
+          </button>
+          {encounterBanner && (
+            <button
+              onClick={() => setActiveTab('encounters')}
+              className="ml-auto text-[11px] font-bold text-amber-300 bg-amber-500/15 border border-amber-500/40 px-3 py-1.5 rounded-xl flex items-center gap-1.5 hover:bg-amber-500/25 transition-all"
+            >
+              <span>{encounterBanner}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Content Area */}
+        {activeTab === 'encounters' ? (
+          <div className="flex-1 overflow-y-auto pr-1 space-y-3 custom-scrollbar">
+            <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-amber-500/25 text-xs text-slate-300 flex items-center gap-2.5">
+              <Swords className="w-4 h-4 text-amber-400 shrink-0" />
+              <span>
+                Os encontros resgatados no passe ficam guardados aqui. Inicie <strong className="text-amber-300">um de cada vez</strong> para batalhar e capturar o Pokémon!
+              </span>
+            </div>
+
+            {pendingEncounters.length === 0 ? (
+              <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-950/40">
+                <Flame className="w-10 h-10 text-slate-700 mx-auto mb-2" />
+                <div className="text-sm font-bold text-slate-400">Nenhum encontro pendente no momento</div>
+                <div className="text-xs text-slate-500 mt-1">
+                  Resgate uma recompensa de encontro com Pikachu na aba Recompensas para liberá-lo aqui.
+                </div>
+              </div>
+            ) : (
+              pendingEncounters.map((pkmn, idx) => {
+                const isNext = idx === 0;
+                const spriteUrl = pkmn.isShiny
+                  ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${pkmn.pokedexId}.png`
+                  : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pkmn.pokedexId}.png`;
+
+                return (
+                  <div
+                    key={pkmn.instanceId || `${pkmn.pokedexId}-${idx}`}
+                    className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-4 transition-all ${
+                      isNext
+                        ? 'bg-gradient-to-r from-amber-950/40 via-slate-900 to-yellow-950/30 border-amber-500/70 shadow-lg shadow-amber-500/10'
+                        : 'bg-slate-950/70 border-slate-800 opacity-75'
+                    }`}
+                  >
+                    <div className="flex items-center gap-4 w-full sm:w-auto">
+                      <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center relative shrink-0">
+                        <img
+                          src={spriteUrl}
+                          alt={pkmn.displayName}
+                          data-pokemon-sprite="true"
+                          className="w-14 h-14 object-contain"
+                        />
+                        {pkmn.isShiny && (
+                          <span className="absolute -top-1.5 -right-1.5 bg-amber-500 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded-full shadow">
+                            SHINY
+                          </span>
+                        )}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-black text-white">{pkmn.displayName}</span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-yellow-500/20 text-yellow-300 border border-yellow-500/40">
+                            Nv. {pkmn.level}
+                          </span>
+                          {!isNext && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400">
+                              Na fila (#{idx + 1})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-0.5">
+                          HP: <span className="text-slate-200 font-bold">{pkmn.stats.maxHp}</span> •{' '}
+                          {pkmn.isShiny ? '✨ Variante Shiny especial!' : 'Pronto para batalha e captura.'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="w-full sm:w-auto flex justify-end shrink-0">
+                      <button
+                        disabled={!isNext}
+                        onClick={() => {
+                          soundEngine.playClick();
+                          if (onLaunchEncounter) {
+                            onLaunchEncounter(idx);
+                          } else if (onStartSpecialEncounter) {
+                            onStartSpecialEncounter(pkmn);
+                          }
+                        }}
+                        className={`w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all ${
+                          isNext
+                            ? 'bg-gradient-to-r from-amber-500 to-yellow-400 hover:from-amber-400 hover:to-yellow-300 text-slate-950 shadow-lg shadow-amber-500/20 active:scale-95'
+                            : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                        }`}
+                      >
+                        <Swords className="w-4 h-4" />
+                        {isNext ? 'Iniciar Encontro' : 'Aguardando anterior'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        ) : (
+        /* Tiers List */
         <div className="flex-1 overflow-y-auto pr-1 space-y-2.5 custom-scrollbar">
           {BATTLE_PASS_TIERS.map((tier) => {
             const isUnlocked = currentXp >= tier.requiredXp;
@@ -484,6 +632,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
             );
           })}
         </div>
+        )}
 
         {/* Footer */}
         <div className="pt-3 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400">

@@ -22,12 +22,22 @@ import {
   Compass,
   Gift,
   Search,
+  Flame,
 } from 'lucide-react';
 import { STARTERS_AND_POKEMON_DATABASE } from '../data/startersAndPokemon';
 import { ITEMS_DATABASE } from '../data/itemsData';
 import { createPokemonInstance } from '../utils/pokemonCalc';
 import { fetchPokemonData } from '../utils/apiFetcher';
-import { PokemonInstance, GameEvent, BiomeType, BroadcastEncounter, GameMission, formatPokedexId } from '../types/pokemon';
+import {
+  PokemonInstance,
+  GameEvent,
+  BiomeType,
+  BroadcastEncounter,
+  GameMission,
+  RaidDailyConfig,
+  RaidScheduleEntry,
+  formatPokedexId,
+} from '../types/pokemon';
 import {
   UserCloudData,
   syncUserToCloud,
@@ -43,11 +53,25 @@ import {
   subscribeMissions,
   saveMission,
   deleteMission,
+  subscribeRaidConfig,
+  saveRaidConfig,
+  clearRaidConfig,
 } from '../utils/firebase';
 import { soundEngine } from '../utils/soundEngine';
 import { BIOMES, BIOME_ROTATION_ORDER } from '../data/environments';
 import { NATIONAL_POKEDEX_INDEX } from '../data/nationalPokedex';
 import { PokemonSearchPicker } from './PokemonSearchPicker';
+import {
+  MAX_DYNAMAX_PER_POOL,
+  enforceDynamaxCapOnPool,
+  getActiveExcludedSpeciesIds,
+  getActiveRaidPool,
+  getAllMegaStoneConfigs,
+  getRaidEntrySpriteUrl,
+  getRecommendedRaidStats,
+  getTodayKey,
+} from '../utils/raidHelpers';
+import { CLASSIC_SHINY_RATE, getGigantamaxInfo } from '../data/dynamax';
 
 interface AdminPanelModalProps {
   userCloudProfile: UserCloudData;
@@ -60,11 +84,12 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   onUpdateProfile,
   onClose,
 }) => {
-  const [activeTab, setActiveTab] = useState<'resources' | 'events' | 'broadcast' | 'missions'>('resources');
+  const [activeTab, setActiveTab] = useState<'resources' | 'events' | 'broadcast' | 'missions' | 'raids'>('resources');
   const [moneyAmount, setMoneyAmount] = useState('50000');
   const [selectedPokedexId, setSelectedPokedexId] = useState<number>(9999); // Default to GHOST
   const [level, setLevel] = useState<number>(100);
   const [isShiny, setIsShiny] = useState<boolean>(true);
+  const [spawnCanDynamax, setSpawnCanDynamax] = useState<boolean>(false);
   const [targetDestination, setTargetDestination] = useState<'team' | 'box'>('team');
   const [selectedItemKey, setSelectedItemKey] = useState<string>('master_ball');
   const [itemQuantity, setItemQuantity] = useState<number>(10);
@@ -117,6 +142,20 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [missionRewardPokemonId, setMissionRewardPokemonId] = useState<number>(25);
   const [missionRewardPokemonLevel, setMissionRewardPokemonLevel] = useState<number>(25);
 
+  // Raids Schedule Management State
+  const [raidConfig, setRaidConfig] = useState<RaidDailyConfig | null>(null);
+  const [raidMode, setRaidMode] = useState<'daily' | 'timed'>('daily');
+  const [raidDurationHours, setRaidDurationHours] = useState<number>(4);
+  const [raidDraftPool, setRaidDraftPool] = useState<RaidScheduleEntry[]>([]);
+  const [raidSpeciesId, setRaidSpeciesId] = useState<number>(25);
+  const [raidBossType, setRaidBossType] = useState<'titan' | 'dynamax'>('titan');
+  const [raidBanSpeciesId, setRaidBanSpeciesId] = useState<number>(725); // Litten default example
+  const [raidExcludedIds, setRaidExcludedIds] = useState<number[]>([]);
+  const [raidLevel, setRaidLevel] = useState<number>(82);
+  const [raidHpMult, setRaidHpMult] = useState<number>(16);
+  const [raidAtkMult, setRaidAtkMult] = useState<number>(1.9);
+  const [raidCooldownMin, setRaidCooldownMin] = useState<number>(15);
+
   useEffect(() => {
     loadEvents();
     const unsubBroadcast = subscribeToBroadcastEncounter((bc) => {
@@ -128,11 +167,22 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     const unsubMissions = subscribeMissions((missions) => {
       setMissionsList(missions);
     });
+    const unsubRaids = subscribeRaidConfig((cfg) => {
+      setRaidConfig(cfg);
+      if (cfg) {
+        setRaidMode(cfg.mode);
+        setRaidDraftPool(cfg.activePool || []);
+        setRaidExcludedIds(getActiveExcludedSpeciesIds(cfg));
+      } else {
+        setRaidExcludedIds([]);
+      }
+    });
 
     return () => {
       unsubBroadcast();
       unsubOnline();
       unsubMissions();
+      unsubRaids();
     };
   }, []);
 
@@ -173,6 +223,37 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     setMessage(`+${itemQuantity}x ${itemName} adicionados ao seu inventário!`);
   };
 
+  const handleAddSingleStone = async (stoneKey: string, qty = 1) => {
+    soundEngine.playCatchSuccess();
+    const updated = {
+      ...userCloudProfile,
+      inventory: {
+        ...userCloudProfile.inventory,
+        [stoneKey]: (userCloudProfile.inventory[stoneKey] || 0) + qty,
+      },
+    };
+    await syncUserToCloud(updated);
+    await addSystemLog('admin_action', [userCloudProfile.uid], `Admin adicionou ${qty}x ${stoneKey}.`);
+    onUpdateProfile(updated);
+    const stoneName = ITEMS_DATABASE[stoneKey]?.name || stoneKey;
+    setMessage(`+${qty}x ${stoneName} adicionada ao inventário!`);
+  };
+
+  const handleAddAllMegaStones = async () => {
+    soundEngine.playLevelUp();
+    const nextInv = { ...userCloudProfile.inventory };
+    nextInv.key_stone = (nextInv.key_stone || 0) + 1;
+    const allMegaStones = getAllMegaStoneConfigs();
+    for (const s of allMegaStones) {
+      nextInv[s.stoneId] = (nextInv[s.stoneId] || 0) + 1;
+    }
+    const updated = { ...userCloudProfile, inventory: nextInv };
+    await syncUserToCloud(updated);
+    await addSystemLog('admin_action', [userCloudProfile.uid], `Admin obteve Key Stone + todas as ${allMegaStones.length} Mega Pedras.`);
+    onUpdateProfile(updated);
+    setMessage(`💎 Key Stone + todas as ${allMegaStones.length} Mega Pedras adicionadas à sua bolsa!`);
+  };
+
   const handleSpawnPokemon = async () => {
     soundEngine.playCatchSuccess();
     const baseData =
@@ -180,6 +261,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
       STARTERS_AND_POKEMON_DATABASE[selectedPokedexId] ||
       STARTERS_AND_POKEMON_DATABASE[1];
     const newPkmn = createPokemonInstance(baseData, level, isShiny);
+    if (spawnCanDynamax) {
+      newPkmn.canDynamax = true;
+      newPkmn.isGigantamax = Boolean(getGigantamaxInfo(baseData.id));
+    }
 
     const updated = { ...userCloudProfile };
     if (targetDestination === 'team') {
@@ -203,7 +288,11 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     await syncUserToCloud(updated);
     await addSystemLog('admin_action', [userCloudProfile.uid], `Admin gerou Pokémon ${newPkmn.displayName} Nv.${level}.`);
     onUpdateProfile(updated);
-    setMessage(`⚡ ${newPkmn.displayName} Nível ${level} ${isShiny ? '✨ (Shiny)' : ''} gerado com sucesso!`);
+    setMessage(
+      `⚡ ${newPkmn.displayName} Nível ${level} ${isShiny ? '✨ (Shiny)' : ''} ${
+        spawnCanDynamax ? (newPkmn.isGigantamax ? '☁️ (Gigantamax)' : '☁️ (Dynamax)') : ''
+      } gerado com sucesso!`
+    );
   };
 
   const handleCreateOrUpdateEvent = async () => {
@@ -374,6 +463,171 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     }
   };
 
+  const draftDynamaxCount = raidDraftPool.filter((e) => !e.isMega && e.isDynamax).length;
+  const activePoolInfo = getActiveRaidPool(raidConfig);
+
+  const handleRaidSpeciesChange = (newId: number) => {
+    setRaidSpeciesId(newId);
+    const isDmax = raidBossType === 'dynamax' && draftDynamaxCount < MAX_DYNAMAX_PER_POOL;
+    const rec = getRecommendedRaidStats(newId, false, undefined, isDmax);
+    setRaidLevel(rec.level);
+    setRaidHpMult(rec.hpMultiplier);
+    setRaidAtkMult(rec.atkMultiplier);
+    setRaidCooldownMin(rec.cooldownMinutes);
+  };
+
+  const handleRaidBossTypeChange = (nextType: 'titan' | 'dynamax') => {
+    const resolvedType = nextType === 'dynamax' && draftDynamaxCount >= MAX_DYNAMAX_PER_POOL ? 'titan' : nextType;
+    setRaidBossType(resolvedType);
+    const rec = getRecommendedRaidStats(raidSpeciesId, false, undefined, resolvedType === 'dynamax');
+    setRaidLevel(rec.level);
+    setRaidHpMult(rec.hpMultiplier);
+    setRaidAtkMult(rec.atkMultiplier);
+    setRaidCooldownMin(rec.cooldownMinutes);
+  };
+
+  const handleAddRaidPoolEntry = () => {
+    setErrorMessage(null);
+    const dex = NATIONAL_POKEDEX_INDEX[raidSpeciesId - 1];
+    const gmax = getGigantamaxInfo(raidSpeciesId);
+    const displayName = dex?.displayName || `Pokémon #${raidSpeciesId}`;
+    const wantsDmax = raidBossType === 'dynamax';
+    const isDmax = wantsDmax && draftDynamaxCount < MAX_DYNAMAX_PER_POOL;
+    if (wantsDmax && !isDmax) {
+      setErrorMessage(`Limite atingido: apenas ${MAX_DYNAMAX_PER_POOL} chefes Dynamax por rotação. Adicionado como Titã!`);
+    }
+    const rec = getRecommendedRaidStats(raidSpeciesId, false, undefined, isDmax);
+    const entry: RaidScheduleEntry = {
+      speciesId: raidSpeciesId,
+      speciesName: displayName,
+      isMega: false,
+      isDynamax: isDmax,
+      isTitan: !isDmax,
+      level: Math.max(1, Math.min(100, raidLevel)),
+      hpMultiplier: Math.max(2, raidHpMult),
+      atkMultiplier: Math.max(1, raidAtkMult),
+      cooldownMinutes: Math.max(1, raidCooldownMin),
+      shinyChance: CLASSIC_SHINY_RATE,
+      rewardMegaStoneId: rec.rewardMegaStoneId,
+    };
+    setRaidDraftPool((prev) => [...prev, entry]);
+    if (isDmax && draftDynamaxCount + 1 >= MAX_DYNAMAX_PER_POOL) {
+      setRaidBossType('titan');
+    }
+    soundEngine.playClick();
+    setMessage(
+      isDmax
+        ? `☁️ ${displayName} adicionado como Reide Dynamax${gmax ? ` (${gmax.name})` : ''}!`
+        : `⚔️ ${displayName} adicionado como Reide Titã (HP ${entry.hpMultiplier}x • ATK ${entry.atkMultiplier}x)!`
+    );
+  };
+
+  const handleExcludeRaidSpecies = async (speciesId: number) => {
+    setErrorMessage(null);
+    const todayKey = getTodayKey();
+    const dex = NATIONAL_POKEDEX_INDEX[speciesId - 1];
+    const speciesName = dex?.displayName || `Pokémon #${speciesId}`;
+    const nextExcluded = Array.from(new Set([...raidExcludedIds, speciesId]));
+    const nextCustomPool = (raidConfig?.activePool || []).filter((e) => e.speciesId !== speciesId);
+    setRaidExcludedIds(nextExcluded);
+    setRaidDraftPool((prev) => prev.filter((e) => e.speciesId !== speciesId));
+
+    try {
+      const now = new Date();
+      const cfg: RaidDailyConfig = {
+        mode: raidConfig?.mode || raidMode,
+        activePool: enforceDynamaxCapOnPool(nextCustomPool),
+        excludedSpeciesIds: nextExcluded,
+        excludedDateKey: todayKey,
+        startsAt: raidConfig?.startsAt || now.toISOString(),
+        endsAt: raidConfig?.endsAt || new Date(now.getTime() + 24 * 3600 * 1000).toISOString(),
+        updatedBy: userCloudProfile.email,
+        updatedAt: now.toISOString(),
+      };
+      await saveRaidConfig(cfg);
+      soundEngine.playFaint();
+      setMessage(`🚫 ${speciesName} foi retirado das reides de hoje!`);
+    } catch (e: any) {
+      setErrorMessage(`Erro ao retirar ${speciesName}: ${e?.message || 'Verifique sua conexão.'}`);
+    }
+  };
+
+  const handleRestoreExcludedRaidSpecies = async (speciesId: number) => {
+    setErrorMessage(null);
+    const todayKey = getTodayKey();
+    const dex = NATIONAL_POKEDEX_INDEX[speciesId - 1];
+    const speciesName = dex?.displayName || `Pokémon #${speciesId}`;
+    const nextExcluded = raidExcludedIds.filter((id) => id !== speciesId);
+    setRaidExcludedIds(nextExcluded);
+
+    try {
+      const now = new Date();
+      const cfg: RaidDailyConfig = {
+        mode: raidConfig?.mode || raidMode,
+        activePool: raidConfig?.activePool || [],
+        excludedSpeciesIds: nextExcluded,
+        excludedDateKey: todayKey,
+        startsAt: raidConfig?.startsAt || now.toISOString(),
+        endsAt: raidConfig?.endsAt || new Date(now.getTime() + 24 * 3600 * 1000).toISOString(),
+        updatedBy: userCloudProfile.email,
+        updatedAt: now.toISOString(),
+      };
+      await saveRaidConfig(cfg);
+      soundEngine.playClick();
+      setMessage(`✅ ${speciesName} voltou a poder aparecer nas reides de hoje!`);
+    } catch (e: any) {
+      setErrorMessage(`Erro ao restaurar ${speciesName}: ${e?.message || 'Verifique sua conexão.'}`);
+    }
+  };
+
+  const handleSaveRaidSchedule = async () => {
+    setErrorMessage(null);
+    if (raidDraftPool.length === 0) {
+      setErrorMessage('Adicione pelo menos 1 Pokémon na lista de reides antes de salvar!');
+      return;
+    }
+    try {
+      const now = new Date();
+      const endsAt =
+        raidMode === 'timed'
+          ? new Date(now.getTime() + Math.max(1, raidDurationHours) * 3600 * 1000).toISOString()
+          : new Date(now.getTime() + 24 * 3600 * 1000).toISOString();
+      const cappedPool = enforceDynamaxCapOnPool(raidDraftPool);
+      const cfg: RaidDailyConfig = {
+        mode: raidMode,
+        activePool: cappedPool,
+        excludedSpeciesIds: raidExcludedIds,
+        excludedDateKey: getTodayKey(),
+        startsAt: now.toISOString(),
+        endsAt,
+        updatedBy: userCloudProfile.email,
+        updatedAt: now.toISOString(),
+      };
+      await saveRaidConfig(cfg);
+      setRaidDraftPool(cappedPool);
+      soundEngine.playLevelUp();
+      setMessage(
+        raidMode === 'timed'
+          ? `🔥 Rotação de Reides salva por ${raidDurationHours}h com ${cappedPool.length} chefe(s) (máx. 2 Dynamax)!`
+          : `🔥 Rotação Diária de Reides salva com ${cappedPool.length} chefe(s) (máx. 2 Dynamax)!`
+      );
+    } catch (e: any) {
+      setErrorMessage(`Erro ao salvar reides: ${e?.message || 'Verifique sua conexão.'}`);
+    }
+  };
+
+  const handleResetRaidScheduleToAuto = async () => {
+    setErrorMessage(null);
+    try {
+      await clearRaidConfig();
+      setRaidDraftPool([]);
+      setRaidExcludedIds([]);
+      setMessage('♻️ Rotação e bloqueios voltaram para o sorteio automático diário!');
+    } catch (e: any) {
+      setErrorMessage(`Erro ao limpar rotação: ${e?.message || 'Tente novamente.'}`);
+    }
+  };
+
   const toggleBiomeSelection = (b: BiomeType) => {
     if (selectedBiomes.includes(b)) {
       setSelectedBiomes(selectedBiomes.filter((x) => x !== b));
@@ -499,6 +753,17 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
           >
             <Compass className="w-4 h-4" /> Missões & Tarefas
           </button>
+
+          <button
+            onClick={() => setActiveTab('raids')}
+            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+              activeTab === 'raids'
+                ? 'bg-fuchsia-600 text-white shadow-md shadow-fuchsia-600/30'
+                : 'bg-slate-800 text-slate-400 hover:text-white'
+            }`}
+          >
+            <Flame className="w-4 h-4" /> Reides
+          </button>
         </div>
 
         {/* TAB 1: RESOURCES & SPAWN */}
@@ -559,6 +824,70 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               </button>
             </div>
 
+            {/* Admin Mega Stones & Key Stone Grabber */}
+            <div className="bg-slate-950 p-4 rounded-2xl border border-fuchsia-500/40 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h4 className="text-xs font-bold text-fuchsia-300 uppercase tracking-wider flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-fuchsia-400" /> Key Stone & Mega Pedras (Admin)
+                </h4>
+                <button
+                  type="button"
+                  onClick={handleAddAllMegaStones}
+                  className="px-3 py-1.5 bg-gradient-to-r from-fuchsia-600 to-pink-600 hover:from-fuchsia-500 hover:to-pink-500 text-white font-black text-[11px] rounded-xl shadow-md active:scale-95 transition-all"
+                >
+                  💎 Obter Key Stone + Todas as {getAllMegaStoneConfigs().length} Mega Pedras
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                {(() => {
+                  const keyStoneItem = ITEMS_DATABASE['key_stone'];
+                  const keyQty = userCloudProfile.inventory['key_stone'] || 0;
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => handleAddSingleStone('key_stone', 1)}
+                      className="flex items-center gap-2 p-2 rounded-xl bg-slate-900 hover:bg-fuchsia-950/40 border border-fuchsia-500/40 text-left transition-all active:scale-95"
+                    >
+                      <img
+                        src={keyStoneItem?.sprite}
+                        alt={keyStoneItem?.name || 'Key Stone'}
+                        className="w-7 h-7 object-contain shrink-0"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-bold text-fuchsia-200 truncate">
+                          {keyStoneItem?.name || 'Key Stone'}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400">Possui: {keyQty} (+1)</div>
+                      </div>
+                    </button>
+                  );
+                })()}
+                {getAllMegaStoneConfigs().map((stone) => {
+                  const qty = userCloudProfile.inventory[stone.stoneId] || 0;
+                  return (
+                    <button
+                      key={stone.stoneId}
+                      type="button"
+                      onClick={() => handleAddSingleStone(stone.stoneId, 1)}
+                      className="flex items-center gap-2 p-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-fuchsia-500/40 text-left transition-all active:scale-95"
+                    >
+                      <img
+                        src={stone.sprite}
+                        alt={stone.stoneName}
+                        className="w-7 h-7 object-contain shrink-0"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="text-[11px] font-bold text-white truncate">{stone.stoneName}</div>
+                        <div className="text-[10px] font-mono text-slate-400">Possui: {qty} (+1)</div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Spawn Any Pokemon (With Universal Search Picker across 1 to 1025) */}
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-4">
               <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
@@ -598,17 +927,36 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="shiny-check"
-                  checked={isShiny}
-                  onChange={(e) => setIsShiny(e.target.checked)}
-                  className="w-4 h-4 rounded text-amber-500 focus:ring-amber-400"
-                />
-                <label htmlFor="shiny-check" className="text-xs font-bold text-amber-300 cursor-pointer">
-                  ✨ Gerar como Pokémon Shiny (Variante Rara)
-                </label>
+              <div className="flex flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="shiny-check"
+                    checked={isShiny}
+                    onChange={(e) => setIsShiny(e.target.checked)}
+                    className="w-4 h-4 rounded text-amber-500 focus:ring-amber-400"
+                  />
+                  <label htmlFor="shiny-check" className="text-xs font-bold text-amber-300 cursor-pointer">
+                    ✨ Gerar como Pokémon Shiny (Variante Rara)
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="dynamax-check"
+                    checked={spawnCanDynamax}
+                    onChange={(e) => setSpawnCanDynamax(e.target.checked)}
+                    className="w-4 h-4 rounded text-rose-500 focus:ring-rose-400"
+                  />
+                  <label htmlFor="dynamax-check" className="text-xs font-bold text-rose-300 cursor-pointer">
+                    ☁️ Apto a Dynamax / Gigantamax (como Pokémon capturado em Reide)
+                  </label>
+                </div>
+                {spawnCanDynamax && getGigantamaxInfo(selectedPokedexId) && (
+                  <p className="text-[10px] font-bold text-rose-400 pl-6">
+                    Este Pokémon possui forma especial: {getGigantamaxInfo(selectedPokedexId)?.name}!
+                  </p>
+                )}
               </div>
 
               <button
@@ -1307,6 +1655,286 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* TAB 5: RAIDS SCHEDULE */}
+        {activeTab === 'raids' && (
+          <div className="space-y-4">
+            {/* Active Today Pool + Ban/Remove Specific Species */}
+            <div className="bg-slate-950 p-4 rounded-2xl border border-amber-500/40 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h4 className="text-xs font-black text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                  <Crown className="w-4 h-4" /> Chefes Ativos Hoje — {activePoolInfo.label}
+                </h4>
+                <span className="text-[10px] font-mono text-slate-400">
+                  Máx. {MAX_DYNAMAX_PER_POOL} Dynamax • Restante: Titãs
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                {activePoolInfo.pool.map((entry, idx) => (
+                  <div
+                    key={`active_${entry.speciesId}_${idx}`}
+                    className={`flex items-center justify-between p-2 rounded-xl border gap-2 ${
+                      entry.isDynamax
+                        ? 'bg-rose-950/25 border-rose-500/40'
+                        : 'bg-amber-950/20 border-amber-500/30'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={getRaidEntrySpriteUrl(entry.speciesId, entry.isMega, entry.megaFormId, 'modern', false, entry.isDynamax)}
+                        alt={entry.speciesName}
+                        data-pokemon-sprite="true"
+                        referrerPolicy="no-referrer"
+                        className={`w-9 h-9 object-contain shrink-0 ${entry.isDynamax ? 'dynamax-sprite-effect scale-110' : 'titan-sprite-effect'}`}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-white truncate">
+                          {entry.speciesName}{' '}
+                          {entry.isDynamax ? (
+                            <span className="text-[9px] text-rose-300 font-black">[DYNAMAX]</span>
+                          ) : (
+                            <span className="text-[9px] text-amber-300 font-black">[TITÃ]</span>
+                          )}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-400">
+                          HP {entry.hpMultiplier}x • ATK {entry.atkMultiplier}x
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleExcludeRaidSpecies(entry.speciesId)}
+                      className="px-2.5 py-1.5 rounded-lg bg-red-950/70 hover:bg-red-900 text-red-300 border border-red-700/50 text-[10px] font-black shrink-0"
+                      title={`Retirar ${entry.speciesName} das reides de hoje`}
+                    >
+                      Retirar Hoje
+                    </button>
+                  </div>
+                ))}
+              </div>
+
+              {/* Manual Species Ban Picker (e.g. Litten) */}
+              <div className="border-t border-slate-800 pt-3 space-y-2">
+                <div className="flex flex-col sm:flex-row gap-2 items-end">
+                  <div className="flex-1 w-full">
+                    <PokemonSearchPicker
+                      selectedId={raidBanSpeciesId}
+                      onSelect={(id) => setRaidBanSpeciesId(id)}
+                      label="Retirar qualquer Pokémon das Reides de hoje (ex: Litten):"
+                      allowBosses={false}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleExcludeRaidSpecies(raidBanSpeciesId)}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-red-600/80 hover:bg-red-500 text-white text-xs font-black shrink-0"
+                  >
+                    🚫 Retirar Hoje
+                  </button>
+                </div>
+
+                {raidExcludedIds.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {raidExcludedIds.map((id) => {
+                      const dex = NATIONAL_POKEDEX_INDEX[id - 1];
+                      return (
+                        <button
+                          key={`ban_${id}`}
+                          type="button"
+                          onClick={() => handleRestoreExcludedRaidSpecies(id)}
+                          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-950/70 hover:bg-red-900/70 border border-red-500/40 text-[11px] font-bold text-red-200"
+                          title="Clique para permitir novamente hoje"
+                        >
+                          🚫 {dex?.displayName || `#${id}`} <span className="text-red-400">×</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-slate-950 p-4 rounded-2xl border border-fuchsia-500/40 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <h4 className="text-xs font-black text-fuchsia-300 uppercase tracking-wider flex items-center gap-2">
+                  <Flame className="w-4 h-4" /> Configurar Rotação Personalizada (Dia ou Período)
+                </h4>
+                {raidConfig && raidConfig.activePool?.length > 0 && (
+                  <span className="text-[10px] font-mono bg-emerald-950/70 text-emerald-300 border border-emerald-500/40 px-2 py-0.5 rounded-lg">
+                    Ativo: {raidConfig.mode === 'timed' ? 'Por Tempo' : 'Diário'} ({raidConfig.activePool.length})
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-[11px] font-bold text-slate-400 block mb-1">Duração / Modo</label>
+                  <select
+                    value={raidMode}
+                    onChange={(e) => setRaidMode(e.target.value as 'daily' | 'timed')}
+                    className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-bold"
+                  >
+                    <option value="daily">Rotação do Dia (24h)</option>
+                    <option value="timed">Período Personalizado (Horas)</option>
+                  </select>
+                </div>
+
+                {raidMode === 'timed' && (
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-400 block mb-1">Duração (horas)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={168}
+                      value={raidDurationHours}
+                      onChange={(e) => setRaidDurationHours(Number(e.target.value) || 1)}
+                      className="w-full bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs text-white font-mono font-bold"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="border-t border-slate-800 pt-3 space-y-3">
+                <PokemonSearchPicker
+                  selectedId={raidSpeciesId}
+                  onSelect={(id) => handleRaidSpeciesChange(id)}
+                  label="Escolher Pokémon para adicionar na Reide (pesquise pelo # ou nome)"
+                  allowBosses={false}
+                />
+
+                {/* Boss Type Selector: Only 2 Dynamax allowed; rest are Titans */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleRaidBossTypeChange('titan')}
+                    className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                      raidBossType === 'titan'
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-100 font-black'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <div>⚔️ Chefe Titã</div>
+                    <div className="text-[10px] opacity-80">HP e dano aumentados • Não vira Dynamax</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRaidBossTypeChange('dynamax')}
+                    disabled={draftDynamaxCount >= MAX_DYNAMAX_PER_POOL}
+                    className={`p-2.5 rounded-xl border text-left text-xs transition-all ${
+                      raidBossType === 'dynamax'
+                        ? 'bg-rose-500/20 border-rose-400 text-rose-100 font-black'
+                        : 'bg-slate-900 border-slate-800 text-slate-400'
+                    } ${draftDynamaxCount >= MAX_DYNAMAX_PER_POOL ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  >
+                    <div>☁️ Chefe Dynamax ({draftDynamaxCount}/{MAX_DYNAMAX_PER_POOL})</div>
+                    <div className="text-[10px] opacity-80">
+                      {getGigantamaxInfo(raidSpeciesId)
+                        ? `Forma ${getGigantamaxInfo(raidSpeciesId)?.name}`
+                        : draftDynamaxCount >= MAX_DYNAMAX_PER_POOL
+                        ? 'Limite de 2 atingido'
+                        : 'Pode usar Dynamax • Shiny 1/4096'}
+                    </div>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400">Nível Base (escala)</label>
+                    <input type="number" min={1} max={100} value={raidLevel} onChange={(e) => setRaidLevel(Number(e.target.value) || 82)} className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400">HP Mult (x)</label>
+                    <input type="number" min={2} max={100} step={0.5} value={raidHpMult} onChange={(e) => setRaidHpMult(Number(e.target.value) || 16)} className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400">ATK Mult (x)</label>
+                    <input type="number" min={1} max={6} step={0.05} value={raidAtkMult} onChange={(e) => setRaidAtkMult(Number(e.target.value) || 1.9)} className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white" />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400">Cooldown (min)</label>
+                    <input type="number" min={1} max={720} value={raidCooldownMin} onChange={(e) => setRaidCooldownMin(Number(e.target.value) || 15)} className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs font-mono text-white" />
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-500">
+                  Na batalha o chefe é sempre <strong>Nv. 80–90</strong> com vida multiplicada. Apenas ao capturar, a vida volta ao normal e o nível é <strong>80–90</strong> se o líder for &gt; Nv. 70 (ou reduzido ao nível do líder se ≤ Nv. 70).
+                </p>
+
+                <button
+                  onClick={handleAddRaidPoolEntry}
+                  className="w-full py-2 rounded-xl bg-fuchsia-600/30 hover:bg-fuchsia-600/50 border border-fuchsia-500/50 text-fuchsia-200 text-xs font-black flex items-center justify-center gap-2"
+                >
+                  <PlusCircle className="w-4 h-4" /> Adicionar à Lista Personalizada
+                </button>
+              </div>
+            </div>
+
+            {/* Draft Pool List */}
+            <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-black text-slate-300 uppercase">
+                  Lista Personalizada ({raidDraftPool.length}) • Dynamax: {draftDynamaxCount}/{MAX_DYNAMAX_PER_POOL}
+                </h4>
+              </div>
+              {raidDraftPool.length === 0 ? (
+                <p className="text-xs text-slate-500 text-center py-4 border border-dashed border-slate-800 rounded-xl">
+                  Nenhum chefe personalizado adicionado. Enquanto vazio, o jogo usa a rotação diária automática (2 Dynamax + 4 Titãs).
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {raidDraftPool.map((entry, idx) => (
+                    <div key={`${entry.speciesId}_${idx}`} className="flex items-center justify-between bg-slate-900 border border-slate-800 p-2.5 rounded-xl gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <img
+                          src={getRaidEntrySpriteUrl(entry.speciesId, entry.isMega, entry.megaFormId, 'modern', false, entry.isDynamax)}
+                          alt={entry.speciesName}
+                          data-pokemon-sprite="true"
+                          referrerPolicy="no-referrer"
+                          className={`w-9 h-9 object-contain ${entry.isDynamax ? 'dynamax-sprite-effect scale-110' : 'titan-sprite-effect'}`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">
+                            {entry.speciesName}{' '}
+                            {entry.isDynamax ? (
+                              <span className="text-[9px] text-rose-300 font-black">[DYNAMAX]</span>
+                            ) : (
+                              <span className="text-[9px] text-amber-300 font-black">[TITÃ]</span>
+                            )}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-400">
+                            HP {entry.hpMultiplier}x • ATK {entry.atkMultiplier}x • Cooldown {entry.cooldownMinutes}m
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => setRaidDraftPool((prev) => prev.filter((_, i) => i !== idx))}
+                        className="p-1.5 rounded-lg bg-red-950/50 text-red-400 hover:bg-red-900/60 border border-red-800/40"
+                        title="Remover da rotação"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="flex gap-2 flex-wrap">
+                <button
+                  onClick={handleSaveRaidSchedule}
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 hover:from-fuchsia-500 hover:to-purple-500 text-white text-xs font-black"
+                >
+                  💾 Publicar Rotação de Reides
+                </button>
+                <button
+                  onClick={handleResetRaidScheduleToAuto}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold"
+                >
+                  Resetar Tudo (Auto Diária)
+                </button>
+              </div>
             </div>
           </div>
         )}

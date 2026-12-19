@@ -31,6 +31,8 @@ type SpriteCarrier = {
   name?: string;
   isShiny?: boolean;
   isMega?: boolean;
+  isDynamax?: boolean;
+  isGigantamax?: boolean;
   sprites?: {
     front?: string;
     back?: string;
@@ -82,7 +84,7 @@ export function getPokemonFallbackSprite(
   if (!pokemon || !pokemon.sprites) return '';
   const { sprites } = pokemon;
   if (spriteStyle === 'modern') {
-    return sprites.front || sprites.artwork || '';
+    return (slot === 'back' ? sprites.back || sprites.front : sprites.front) || sprites.artwork || '';
   }
 
   const isBack = slot === 'back';
@@ -138,15 +140,18 @@ export function getPokemonDisplaySprite(
     return sprites.front || sprites.artwork || '';
   }
 
-  // Preserve Mega / alternate form IDs when sprites come from Showdown URLs
+  // Preserve Mega / Gigantamax / alternate form IDs when sprites come from Showdown URLs
   const formId =
     extractShowdownFormId(isBack ? sprites.animatedBack || sprites.back : sprites.animatedFront || sprites.front) ||
     extractShowdownFormId(sprites.front);
 
-  if (pokemon.isMega || (formId !== null && formId > 10000)) {
+  if (pokemon.isMega || pokemon.isDynamax || (formId !== null && formId > 10000)) {
     const rawUrl = (isBack ? sprites.back || sprites.animatedBack : sprites.front || sprites.animatedFront) || sprites.front || '';
     if (SHOWDOWN_GIF_REGEX.test(rawUrl)) {
       return rewriteShowdownToPixelPng(rawUrl, isBack, isShiny);
+    }
+    if (rawUrl && rawUrl.endsWith('.png')) {
+      return rawUrl;
     }
     if (formId) {
       return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${formId}.png`;

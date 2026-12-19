@@ -308,6 +308,23 @@ export interface PokemonInstance {
     };
     ability: string;
   };
+  // Dynamax / Gigantamax (Gen 8) & Titan Raid Bosses
+  canDynamax?: boolean; // Only Pokémon caught in Dynamax Raids can Dynamax
+  isGigantamax?: boolean; // Uses verified Gmax sprite when Dynamaxing
+  isTitan?: boolean; // Boosted HP/ATK Titan Raid Pokémon (cannot Dynamax)
+  isDynamax?: boolean;
+  dynamaxTurnsLeft?: number;
+  originalHpBeforeDynamax?: {
+    maxHp: number;
+    currentHp: number;
+    sprites?: {
+      front: string;
+      back: string;
+      animatedFront?: string;
+      animatedBack?: string;
+      artwork?: string;
+    };
+  };
   // For Transform move (Ditto)
   transformed?: {
     originalPokedexId: number;
@@ -454,6 +471,120 @@ export interface UserSaveData {
   // Battle Pass & Missions
   battlePassXp?: number;
   claimedBattlePassTiers?: number[];
+  pendingBattlePassEncounters?: PokemonInstance[];
   missionProgress?: Record<string, { current: number; completed: boolean; claimed: boolean }>;
+  // Raids
+  raidCooldownUntil?: number;
+  lockedRaidRoll?: RaidLockedRoll | null;
+}
+
+export interface RaidScheduleEntry {
+  speciesId: number;
+  speciesName: string;
+  isMega?: boolean;
+  megaFormId?: string;
+  isDynamax?: boolean;
+  isTitan?: boolean;
+  level: number;
+  hpMultiplier: number;
+  atkMultiplier: number;
+  cooldownMinutes: number;
+  shinyChance?: number;
+  rewardMegaStoneId?: string;
+}
+
+export interface RaidDailyConfig {
+  mode: 'daily' | 'timed';
+  activePool: RaidScheduleEntry[];
+  excludedSpeciesIds?: number[]; // Species banned/removed from appearing in raids today
+  excludedDateKey?: string; // YYYY-MM-DD key so daily removals reset automatically next day
+  startsAt?: string;
+  endsAt?: string;
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+export interface RaidLockedRoll {
+  speciesId: number;
+  speciesName: string;
+  isMega: boolean;
+  megaFormId?: string;
+  isDynamax?: boolean;
+  isTitan?: boolean;
+  level: number;
+  isShiny: boolean;
+  hpMultiplier: number;
+  atkMultiplier: number;
+  cooldownMinutes: number;
+  rewardMegaStoneId?: string;
+  rolledAt: string;
+}
+
+export interface RaidParticipant {
+  uid: string;
+  nickname: string;
+  avatar: string;
+  team: PokemonInstance[];
+  activeIndex: number;
+  ready: boolean;
+  pendingAction?: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number; usedMega?: boolean; usedDynamax?: boolean } | null;
+  defeated?: boolean;
+  megaUsed?: boolean;
+  dynamaxUsed?: boolean;
+  damageDealt: number;
+  captured?: boolean;
+  rewardsClaimed?: boolean;
+}
+
+export interface RaidRoom {
+  id: string;
+  hostUid: string;
+  hostNickname: string;
+  boss: PokemonInstance;
+  bossMaxHp: number;
+  bossCurrentHp: number;
+  hpMultiplier: number;
+  atkMultiplier: number;
+  isMegaRaid: boolean;
+  megaFormId?: string;
+  isDynamaxRaid?: boolean;
+  isTitanRaid?: boolean;
+  rewardMegaStoneId?: string;
+  cooldownMinutes: number;
+  maxPlayers: number;
+  participants: Record<string, RaidParticipant>;
+  participantOrder: string[];
+  invitedUids: string[];
+  status: 'lobby' | 'battle' | 'capture' | 'finished' | 'cancelled';
+  lobbyExpiresAt: number;
+  phase: 'players_turn' | 'boss_turn' | 'capture';
+  turn: number;
+  logs: string[];
+  lastBossAction?: {
+    mode: 'single' | 'aoe';
+    targetUid?: string;
+    targetNickname?: string;
+    moveName: string;
+    damage: number;
+    turn: number;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RaidInvite {
+  id?: string;
+  raidId: string;
+  bossName: string;
+  bossSpeciesId: number;
+  bossIsMega: boolean;
+  bossMegaFormId?: string;
+  bossIsDynamax?: boolean;
+  bossIsTitan?: boolean;
+  fromUid: string;
+  fromNickname: string;
+  toUid: string;
+  status: 'pending' | 'accepted' | 'declined';
+  createdAt: string;
 }
 

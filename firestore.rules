@@ -25,6 +25,12 @@ service cloud.firestore {
     match /events/{eventId} {
       allow read, write: if true;
     }
+    match /raids/{raidId} {
+      allow read, write: if true;
+    }
+    match /raidInvites/{inviteId} {
+      allow read, write: if true;
+    }
     match /{document=**} {
       allow read, write: if true;
     }

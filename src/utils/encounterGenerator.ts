@@ -14,7 +14,6 @@ export async function generateWildEncounter(
   let consumedIncense = false;
   let isShinyIncense = false;
   let isPseudoIncense = false;
-  let isLegendaryIncense = false;
   let typeFilter: string | null = null;
 
   if (activeIncenseId && ITEMS_DATABASE[activeIncenseId]) {
@@ -23,14 +22,12 @@ export async function generateWildEncounter(
       consumedIncense = true;
       if (item.incenseSpecial === 'shiny') isShinyIncense = true;
       if (item.incenseSpecial === 'pseudo') isPseudoIncense = true;
-      if (item.incenseSpecial === 'legendary') isLegendaryIncense = true;
       if (item.incenseType) typeFilter = item.incenseType;
     }
   }
 
   // Active Events calculation
   let eventShinyMult = 1.0;
-  let allowRestrictedSpawns = false;
   const eventBoostedSpecies: Record<string, number> = {};
 
   for (const ev of activeEvents) {
@@ -41,9 +38,6 @@ export async function generateWildEncounter(
     }
     if (ev.shinyMultiplier && ev.shinyMultiplier > eventShinyMult) {
       eventShinyMult = ev.shinyMultiplier;
-    }
-    if (ev.allowRestrictedSpawns) {
-      allowRestrictedSpawns = true;
     }
     if (ev.spawnBoosts) {
       // Check if this boosted species is restricted to specific biomes
@@ -57,35 +51,57 @@ export async function generateWildEncounter(
     }
   }
 
-  // 1. Shiny Roll (Official Gen 6+ base is 1/4096 ~ 0.000244, default in arena is 0.5% base, with event & incense multipliers)
+  // 1. Shiny Roll (Natural Shiny encounters ARE allowed!)
   let baseShinyChance = isShinyIncense ? 0.50 : 0.005;
   baseShinyChance = Math.min(0.95, baseShinyChance * eventShinyMult);
   const isShiny = Math.random() < baseShinyChance;
 
-  // 2. Rarity Tier Roll
-  let chosenTier: 'legendary' | 'pseudo' | 'regular' = 'regular';
+  // 2. Rarity Tier Roll (Legendaries, Mythicals, Ultra Beasts, Paradox and special bosses NEVER appear naturally)
+  let chosenTier: 'pseudo' | 'regular' = 'regular';
   const rTier = Math.random();
 
-  if (isLegendaryIncense || allowRestrictedSpawns) {
-    const threshold = isLegendaryIncense ? 0.25 : 0.05;
-    if (rTier < threshold) chosenTier = 'legendary';
-  } else if (isPseudoIncense) {
+  if (isPseudoIncense) {
     chosenTier = rTier < 0.20 ? 'pseudo' : 'regular';
   } else if (isShiny) {
-    if (rTier < 0.00002) chosenTier = 'legendary';
-    else if (rTier < 0.0002) chosenTier = 'pseudo';
-    else chosenTier = 'regular';
+    chosenTier = rTier < 0.0002 ? 'pseudo' : 'regular';
   } else {
-    if (rTier < 0.0001) chosenTier = 'legendary';
-    else if (rTier < 0.001) chosenTier = 'pseudo';
-    else chosenTier = 'regular';
+    chosenTier = rTier < 0.001 ? 'pseudo' : 'regular';
   }
 
-  // Helper: check if species is strictly allowed for the player's current leadLevel
-  const isAllowedForLevel = (id: number, name?: string) => {
-    if (id === 0 || id === 9999) return false;
+  // Helper: strictly exclude Legendaries, Mythicals, Ultra Beasts, Paradox, Ghost & MissingNo
+  // Ditto (#132) and Shiny Pokémon are explicitly allowed!
+  const isSpecialNaturalBlocked = (
+    id: number,
+    name?: string,
+    extraFlags?: { isRestricted?: boolean; isMythical?: boolean; isUltraBeast?: boolean; isParadox?: boolean }
+  ): boolean => {
+    if (id === 132) return false; // Ditto is allowed naturally
+    if (id === 0 || id === 9999) return true;
     const lowerName = name?.toLowerCase();
-    if (lowerName === 'ghost' || lowerName === 'missingno') return false;
+    if (lowerName === 'ghost' || lowerName === 'missingno') return true;
+    const dexEntry = NATIONAL_POKEDEX_INDEX[id - 1];
+    if (
+      dexEntry?.isRestricted ||
+      dexEntry?.isMythical ||
+      dexEntry?.isUltraBeast ||
+      dexEntry?.isParadox ||
+      extraFlags?.isRestricted ||
+      extraFlags?.isMythical ||
+      extraFlags?.isUltraBeast ||
+      extraFlags?.isParadox
+    ) {
+      return true;
+    }
+    return false;
+  };
+
+  // Helper: check if species is strictly allowed for the player's current leadLevel AND not special
+  const isAllowedForLevel = (
+    id: number,
+    name?: string,
+    extraFlags?: { isRestricted?: boolean; isMythical?: boolean; isUltraBeast?: boolean; isParadox?: boolean }
+  ) => {
+    if (isSpecialNaturalBlocked(id, name, extraFlags)) return false;
     const dexEntry = NATIONAL_POKEDEX_INDEX[id - 1];
     const reqMin = Math.max(getMinSpawnLevel(id), dexEntry?.minSpawnLevel || 1);
     return reqMin <= leadLevel;
@@ -99,9 +115,8 @@ export async function generateWildEncounter(
     let pool = NATIONAL_POKEDEX_INDEX.filter((entry) => {
       if (excludedIds.has(entry.id)) return false;
       if (!isAllowedForLevel(entry.id, entry.name)) return false;
-      if (chosenTier === 'legendary') return entry.isRestricted;
       if (chosenTier === 'pseudo') return entry.isPseudoLegendary;
-      return !entry.isRestricted && !entry.isPseudoLegendary && !entry.isUltraBeast && !entry.isParadox;
+      return !entry.isRestricted && !entry.isMythical && !entry.isPseudoLegendary && !entry.isUltraBeast && !entry.isParadox;
     });
 
     // If player lead is below level 10 and tier is regular, strictly keep basic (unevolved) species
@@ -132,11 +147,7 @@ export async function generateWildEncounter(
       pool = NATIONAL_POKEDEX_INDEX.filter(
         (e) =>
           !excludedIds.has(e.id) &&
-          e.id !== 0 &&
-          e.id !== 9999 &&
-          !e.isRestricted &&
-          !e.isUltraBeast &&
-          !e.isParadox &&
+          !isSpecialNaturalBlocked(e.id, e.name) &&
           e.isStage1Basic &&
           getMinSpawnLevel(e.id) <= leadLevel
       );
@@ -150,11 +161,12 @@ export async function generateWildEncounter(
   };
 
   // Pick from biome encounter table (65% chance when no special incense / type filter)
-  if (!isLegendaryIncense && !isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.65) {
-    // Strictly filter out Ghost (9999), MissingNO (0), and any species whose minSpawnLevel > leadLevel
+  // Note: ignore legacy legendary incense since legendaries only appear via Raids/Gifts/Broadcasts
+  if (!isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.65) {
+    // Strictly filter out Legendaries, Mythicals, Ultra Beasts, Paradox, Ghost (9999), MissingNO (0), and any species whose minSpawnLevel > leadLevel
     const table = biomeConfig.encounterPool.filter((e) => isAllowedForLevel(e.id, e.name));
 
-    // If an active event targets this biome with boosted species, inject it ONLY if allowed for player's leadLevel
+    // If an active event targets this biome with boosted species, inject it ONLY if allowed for player's leadLevel and non-special
     for (const [speciesKey, boostPct] of Object.entries(eventBoostedSpecies)) {
       const speciesIdNum = parseInt(speciesKey, 10);
       if (speciesIdNum && isAllowedForLevel(speciesIdNum) && !table.some((e) => e.id === speciesIdNum)) {
@@ -237,7 +249,13 @@ export async function generateWildEncounter(
     }
 
     const reqMinLevel = Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id));
-    if (reqMinLevel > leadLevel) {
+    const blockedSpecial = isSpecialNaturalBlocked(baseData.id, baseData.name, {
+      isRestricted: baseData.isRestricted,
+      isMythical: baseData.isMythical,
+      isUltraBeast: baseData.isUltraBeast,
+      isParadox: baseData.isParadox,
+    });
+    if (blockedSpecial || reqMinLevel > leadLevel) {
       rejectedIds.add(baseData.id);
       const retryPool = buildCandidatePool(rejectedIds);
       chosenSpeciesId = pickWeightedFromPool(retryPool);
@@ -259,11 +277,20 @@ export async function generateWildEncounter(
     break;
   }
 
-  // Final safety guarantee: never spawn a species whose min level exceeds leadLevel
-  if (!baseData || Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id)) > leadLevel) {
+  // Final safety guarantee: never spawn a special/legendary species or one whose min level exceeds leadLevel
+  if (
+    !baseData ||
+    isSpecialNaturalBlocked(baseData.id, baseData.name, {
+      isRestricted: baseData.isRestricted,
+      isMythical: baseData.isMythical,
+      isUltraBeast: baseData.isUltraBeast,
+      isParadox: baseData.isParadox,
+    }) ||
+    Math.max(baseData.minSpawnLevel || 1, getMinSpawnLevel(baseData.id)) > leadLevel
+  ) {
     const safePool = biomeConfig.encounterPool.filter((e) => {
       const dex = NATIONAL_POKEDEX_INDEX[e.id - 1];
-      return e.id !== 0 && e.id !== 9999 && dex?.isStage1Basic && getMinSpawnLevel(e.id) <= leadLevel;
+      return !isSpecialNaturalBlocked(e.id, e.name) && dex?.isStage1Basic && getMinSpawnLevel(e.id) <= leadLevel;
     });
     const safeId = safePool.length > 0 ? safePool[Math.floor(Math.random() * safePool.length)].id : 16; // Pidgey
     baseData = (await fetchPokemonData(safeId)) || (await fetchPokemonData(25))!;

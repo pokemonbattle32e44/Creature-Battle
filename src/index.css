@@ -247,5 +247,179 @@
   image-rendering: crisp-edges;
 }
 
+/* Dynamax / Gigantamax Visual Effects */
+@keyframes dynamaxCloudLeft {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.78; }
+  50% { transform: translate(10px, -4px) scale(1.14); opacity: 0.96; }
+}
 
+@keyframes dynamaxCloudRight {
+  0%, 100% { transform: translate(0, 0) scale(1); opacity: 0.76; }
+  50% { transform: translate(-10px, -5px) scale(1.12); opacity: 0.95; }
+}
+
+@keyframes dynamaxCloudCenter {
+  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.6; }
+  50% { transform: translateX(-50%) scaleX(1.22); opacity: 0.85; }
+}
+
+@keyframes dynamaxAuraPulse {
+  0%, 100% {
+    background: radial-gradient(circle, rgba(225, 29, 72, 0.34) 0%, rgba(190, 18, 60, 0.16) 45%, transparent 72%);
+    transform: scale(1.05);
+  }
+  50% {
+    background: radial-gradient(circle, rgba(244, 63, 94, 0.45) 0%, rgba(225, 29, 72, 0.22) 50%, transparent 76%);
+    transform: scale(1.18);
+  }
+}
+
+.dynamax-cloud-left {
+  animation: dynamaxCloudLeft 2.8s ease-in-out infinite;
+}
+
+.dynamax-cloud-right {
+  animation: dynamaxCloudRight 3.1s ease-in-out infinite;
+}
+
+.dynamax-cloud-center {
+  animation: dynamaxCloudCenter 2.4s ease-in-out infinite;
+}
+
+.dynamax-aura-ring {
+  animation: dynamaxAuraPulse 2.2s ease-in-out infinite;
+}
+
+.dynamax-sprite-effect {
+  filter: sepia(0.28) saturate(1.45) hue-rotate(-28deg) brightness(1.06) drop-shadow(0 0 18px rgba(244, 63, 94, 0.85)) drop-shadow(0 0 34px rgba(159, 18, 57, 0.65));
+}
+
+.dynamax-scale-enemy {
+  transform: scale(1.38);
+  transform-origin: center bottom;
+}
+
+.dynamax-scale-player {
+  transform: scale(1.42);
+  transform-origin: center bottom;
+}
+
+/* Titan Raid Boss Visual Effects (distinct from Dynamax) */
+.titan-sprite-effect {
+  filter: saturate(1.2) contrast(1.08) drop-shadow(0 0 18px rgba(245, 158, 11, 0.85)) drop-shadow(0 0 32px rgba(217, 119, 6, 0.55));
+}
+
+.titan-scale-enemy {
+  transform: scale(1.28);
+  transform-origin: center bottom;
+}
+
+/* Keep defeated Pokémon visibly fallen until battle ends or next Pokémon enters */
+.animate-faint-stay {
+  opacity: 0;
+  transform: translateY(40px) scale(0.85);
+  filter: brightness(0.2);
+  pointer-events: none;
+}
+
+/* Mega Evolution & Dynamax/Gigantamax Transformation Animations */
+@keyframes transformFade {
+  0% { opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+@keyframes transformFlash {
+  0% { opacity: 0; }
+  18% { opacity: 0.72; }
+  45% { opacity: 0.1; }
+  100% { opacity: 0; }
+}
+
+@keyframes megaRingExpand {
+  0% { transform: scale(0.35); opacity: 1; }
+  100% { transform: scale(4.2); opacity: 0; }
+}
+
+@keyframes megaSpinVortex {
+  0% { transform: rotate(0deg) scale(0.5); opacity: 0; }
+  30% { opacity: 0.55; }
+  100% { transform: rotate(360deg) scale(1.65); opacity: 0; }
+}
+
+@keyframes megaSpritePop {
+  0% { transform: scale(0.7); filter: brightness(2.8) saturate(0.2); }
+  45% { transform: scale(1.22); filter: brightness(1.5) saturate(1.4); }
+  100% { transform: scale(1.08); filter: brightness(1.05) saturate(1.15); }
+}
+
+@keyframes dynamaxRingExpand {
+  0% { transform: scale(0.4); opacity: 0.95; }
+  100% { transform: scale(4.8); opacity: 0; }
+}
+
+@keyframes dynamaxVortexPulse {
+  0% { transform: scale(0.45) rotate(0deg); opacity: 0.1; }
+  45% { transform: scale(1.25) rotate(120deg); opacity: 0.75; }
+  100% { transform: scale(1.85) rotate(240deg); opacity: 0; }
+}
+
+@keyframes dynamaxSpriteGrow {
+  0% { transform: scale(0.78); filter: brightness(1.8) saturate(1.6) hue-rotate(-25deg); }
+  55% { transform: scale(1.45); filter: brightness(1.15) saturate(1.55) hue-rotate(-28deg); }
+  100% { transform: scale(1.32); filter: brightness(1.06) saturate(1.45) hue-rotate(-28deg); }
+}
+
+@keyframes dynamaxCloudSurgeLeft {
+  0% { transform: translateX(-80px) scale(0.8); opacity: 0; }
+  40% { transform: translateX(40px) scale(1.2); opacity: 0.8; }
+  100% { transform: translateX(120px) scale(1.4); opacity: 0; }
+}
+
+@keyframes dynamaxCloudSurgeRight {
+  0% { transform: translateX(80px) scale(0.8); opacity: 0; }
+  40% { transform: translateX(-40px) scale(1.2); opacity: 0.8; }
+  100% { transform: translateX(-120px) scale(1.4); opacity: 0; }
+}
+
+.animate-transform-fade {
+  animation: transformFade 1.35s ease-in-out forwards;
+}
+
+.animate-transform-flash {
+  animation: transformFlash 0.95s ease-out forwards;
+}
+
+.animate-mega-ring {
+  animation: megaRingExpand 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-mega-spin {
+  animation: megaSpinVortex 1.3s ease-out forwards;
+}
+
+.animate-mega-sprite-pop {
+  animation: megaSpritePop 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dynamax-ring {
+  animation: dynamaxRingExpand 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-dynamax-vortex {
+  animation: dynamaxVortexPulse 1.35s ease-out forwards;
+}
+
+.animate-dynamax-sprite-grow {
+  animation: dynamaxSpriteGrow 1.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-dynamax-cloud-surge-left {
+  animation: dynamaxCloudSurgeLeft 1.3s ease-out forwards;
+}
+
+.animate-dynamax-cloud-surge-right {
+  animation: dynamaxCloudSurgeRight 1.3s ease-out forwards;
+}
 

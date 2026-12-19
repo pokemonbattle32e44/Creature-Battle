@@ -24,12 +24,17 @@ import { soundEngine } from '../utils/soundEngine';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
-import { calculateDamage, getEffectiveStat, normalizePokemonInstance } from '../utils/pokemonCalc';
+import { calculateDamage, getEffectiveStat, normalizePokemonInstance, applyMegaEvolution } from '../utils/pokemonCalc';
+import { getAvailableMegaEvolution } from '../data/megaEvolutions';
+import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
+import { DynamaxOverlay } from './DynamaxOverlay';
+import { TransformationOverlay, TransformationEvent } from './TransformationOverlay';
 import { getPokemonSpriteStyle } from '../data/startersAndPokemon';
 import { RarityBadge } from './RarityBadge';
 
 interface MultiplayerPvPViewProps {
   userCloudProfile: UserCloudData;
+  userInventory?: Record<string, number>;
   onUpdateProfile: (profile: UserCloudData) => void;
   onBack: () => void;
 }
@@ -43,7 +48,9 @@ interface BattleStateDoc {
   hostElo: number;
   hostTeam: PokemonInstance[];
   hostActiveIndex: number;
-  hostAction: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number } | null;
+  hostMegaUsed?: boolean;
+  hostDynamaxUsed?: boolean;
+  hostAction: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number; usedMega?: boolean; usedDynamax?: boolean } | null;
 
   guestUid: string;
   guestNickname: string;
@@ -51,7 +58,9 @@ interface BattleStateDoc {
   guestElo: number;
   guestTeam: PokemonInstance[];
   guestActiveIndex: number;
-  guestAction: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number } | null;
+  guestMegaUsed?: boolean;
+  guestDynamaxUsed?: boolean;
+  guestAction: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number; usedMega?: boolean; usedDynamax?: boolean } | null;
 
   status: 'waiting' | 'in_progress' | 'finished';
   winnerUid?: string;
@@ -62,6 +71,7 @@ interface BattleStateDoc {
 export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
   userCloudProfile,
   onUpdateProfile,
+  userInventory = {},
   onBack,
 }) => {
   const { spriteStyle } = useSpriteStyle();
@@ -79,6 +89,9 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
   const [attackerLunge, setAttackerLunge] = useState<'player' | 'opponent' | null>(null);
   const [pvpFaintTarget, setPvpFaintTarget] = useState<'player' | 'opponent' | null>(null);
   const [floatingText, setFloatingText] = useState<{ text: string; target: 'player' | 'opponent'; color: string } | null>(null);
+  const [isMegaPending, setIsMegaPending] = useState(false);
+  const [isDynamaxPending, setIsDynamaxPending] = useState(false);
+  const [transformEvent, setTransformEvent] = useState<TransformationEvent | null>(null);
 
   const prevMyPkmnKeyRef = useRef<string>('');
   const prevOpponentPkmnKeyRef = useRef<string>('');
@@ -167,11 +180,21 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
 
           if (latest.includes(`[${myNickname}]`)) {
             setAttackerLunge('player');
+            const myTeam = isHost ? battleData.hostTeam : battleData.guestTeam;
+            const myIdx = isHost ? battleData.hostActiveIndex : battleData.guestActiveIndex;
+            if (myTeam?.[myIdx]?.pokedexId !== undefined) soundEngine.playCry(myTeam[myIdx].pokedexId);
             setTimeout(() => setAttackerLunge(null), 400);
           } else if (latest.includes(`[${oppNickname}]`)) {
             setAttackerLunge('opponent');
+            const oppTeam = isHost ? battleData.guestTeam : battleData.hostTeam;
+            const oppIdx = isHost ? battleData.guestActiveIndex : battleData.hostActiveIndex;
+            if (oppTeam?.[oppIdx]?.pokedexId !== undefined) soundEngine.playCry(oppTeam[oppIdx].pokedexId);
             setTimeout(() => setAttackerLunge(null), 400);
           }
+        } else if (latest.includes('desmaiou') || latest.includes('derrotado')) {
+          soundEngine.playFaint();
+        } else if (latest.includes('venceu') || latest.includes('Vitória')) {
+          soundEngine.playVictory();
         }
       }
     }
@@ -338,18 +361,71 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
     }
   };
 
-  // Submit move or switch action
+  // Submit move or switch action (with optional Mega Evolution or Dynamax)
   const handleSendAction = async (action: { type: 'move' | 'switch'; moveId?: string; switchIndex?: number }) => {
     if (!activeBattleId || !battleData) return;
     soundEngine.playClick();
 
     const isHost = battleData.hostUid === userCloudProfile.uid;
     const battleRef = doc(db, 'pvp_battles', activeBattleId);
+    const myCurrentTeam = [...(isHost ? battleData.hostTeam : battleData.guestTeam)];
+    const myIdx = isHost ? battleData.hostActiveIndex : battleData.guestActiveIndex;
+    const megaAlreadyUsed = isHost ? Boolean(battleData.hostMegaUsed) : Boolean(battleData.guestMegaUsed);
+    const dmaxAlreadyUsed = isHost ? Boolean(battleData.hostDynamaxUsed) : Boolean(battleData.guestDynamaxUsed);
+    let usedMega = false;
+    let usedDynamax = false;
+
+    if (action.type === 'move' && myCurrentTeam[myIdx]) {
+      let currentPkmn = { ...myCurrentTeam[myIdx] };
+      if (isMegaPending && !megaAlreadyUsed && !currentPkmn.isDynamax) {
+        const availMega = getAvailableMegaEvolution(currentPkmn.pokedexId, currentPkmn.heldItem, userInventory);
+        if (availMega) {
+          currentPkmn = applyMegaEvolution(currentPkmn, availMega);
+          myCurrentTeam[myIdx] = currentPkmn;
+          usedMega = true;
+          setTransformEvent({
+            type: 'mega',
+            pokemonName: currentPkmn.displayName,
+            spriteUrl: getPokemonDisplaySprite(currentPkmn, 'front', spriteStyle),
+          });
+          soundEngine.playLevelUp();
+          soundEngine.playCry(currentPkmn.pokedexId);
+          setTimeout(() => setTransformEvent(null), 1300);
+        }
+      } else if (isDynamaxPending && !dmaxAlreadyUsed && currentPkmn.canDynamax && !currentPkmn.isMega) {
+        currentPkmn = applyDynamax(currentPkmn);
+        myCurrentTeam[myIdx] = currentPkmn;
+        usedDynamax = true;
+        setTransformEvent({
+          type: currentPkmn.isGigantamax ? 'gigantamax' : 'dynamax',
+          pokemonName: currentPkmn.displayName,
+          spriteUrl: getPokemonDisplaySprite(currentPkmn, 'front', spriteStyle),
+        });
+        soundEngine.playLevelUp();
+        soundEngine.playCry(currentPkmn.pokedexId);
+        setTimeout(() => setTransformEvent(null), 1350);
+      }
+    }
+
+    setIsMegaPending(false);
+    setIsDynamaxPending(false);
+
+    const payloadAction = { ...action, ...(usedMega ? { usedMega: true } : {}), ...(usedDynamax ? { usedDynamax: true } : {}) };
 
     if (isHost) {
-      await updateDoc(battleRef, { hostAction: action });
+      await updateDoc(battleRef, {
+        ...(usedMega || usedDynamax ? { hostTeam: sanitizeData(myCurrentTeam) } : {}),
+        ...(usedMega ? { hostMegaUsed: true } : {}),
+        ...(usedDynamax ? { hostDynamaxUsed: true } : {}),
+        hostAction: payloadAction,
+      });
     } else {
-      await updateDoc(battleRef, { guestAction: action });
+      await updateDoc(battleRef, {
+        ...(usedMega || usedDynamax ? { guestTeam: sanitizeData(myCurrentTeam) } : {}),
+        ...(usedMega ? { guestMegaUsed: true } : {}),
+        ...(usedDynamax ? { guestDynamaxUsed: true } : {}),
+        guestAction: payloadAction,
+      });
     }
 
     setMenuMode('main');
@@ -369,16 +445,72 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
     const hostAct = data.hostAction!;
     const guestAct = data.guestAction!;
 
-    // 1. Process switches first
+    // 0. Announce Mega / Dynamax activations
+    if (hostAct.usedMega) {
+      logs.push(`⚡ ${data.hostNickname} Mega Evoluiu ${hostTeam[hostActiveIdx].displayName}!`);
+    } else if (hostAct.usedDynamax) {
+      const dpk = hostTeam[hostActiveIdx];
+      logs.push(`☁️🔴 ${data.hostNickname} ativou ${dpk.isGigantamax ? 'GIGANTAMAX' : 'DYNAMAX'} em ${dpk.displayName}!`);
+    }
+    if (guestAct.usedMega) {
+      logs.push(`⚡ ${data.guestNickname} Mega Evoluiu ${guestTeam[guestActiveIdx].displayName}!`);
+    } else if (guestAct.usedDynamax) {
+      const dpk = guestTeam[guestActiveIdx];
+      logs.push(`☁️🔴 ${data.guestNickname} ativou ${dpk.isGigantamax ? 'GIGANTAMAX' : 'DYNAMAX'} em ${dpk.displayName}!`);
+    }
+
+    // 1. Process switches first (switching out reverts Dynamax)
     if (hostAct.type === 'switch' && hostAct.switchIndex !== undefined) {
+      if (hostTeam[hostActiveIdx]?.isDynamax) {
+        hostTeam[hostActiveIdx] = revertDynamax(hostTeam[hostActiveIdx]);
+      }
       hostActiveIdx = hostAct.switchIndex;
       logs.push(`${data.hostNickname} substituiu ${hostPkmn.displayName} por ${hostTeam[hostActiveIdx].displayName}!`);
     }
 
     if (guestAct.type === 'switch' && guestAct.switchIndex !== undefined) {
+      if (guestTeam[guestActiveIdx]?.isDynamax) {
+        guestTeam[guestActiveIdx] = revertDynamax(guestTeam[guestActiveIdx]);
+      }
       guestActiveIdx = guestAct.switchIndex;
       logs.push(`${data.guestNickname} substituiu ${guestPkmn.displayName} por ${guestTeam[guestActiveIdx].displayName}!`);
     }
+
+    const executeAttack = (
+      attackerTeam: PokemonInstance[],
+      attackerIdx: number,
+      defenderTeam: PokemonInstance[],
+      defenderIdx: number,
+      mId: string,
+      attackerName: string
+    ) => {
+      const attackerPkmn = attackerTeam[attackerIdx];
+      const defenderPkmn = defenderTeam[defenderIdx];
+      if (!attackerPkmn || attackerPkmn.currentHp <= 0 || !defenderPkmn) return;
+      const baseMove = getMove(mId);
+      const maxMeta = attackerPkmn.isDynamax ? getMaxMoveMeta(baseMove) : null;
+
+      if (maxMeta?.isGuard) {
+        attackerPkmn.protected = true;
+        logs.push(`[${attackerName}] 🛡️ ${attackerPkmn.displayName} usou Max Guard e se protegeu!`);
+        return;
+      }
+      if (defenderPkmn.protected) {
+        defenderPkmn.protected = false;
+        logs.push(`[${attackerName}] ${attackerPkmn.displayName} atacou, mas ${defenderPkmn.displayName} bloqueou com Max Guard!`);
+        return;
+      }
+      const res = calculateDamage(attackerPkmn, defenderPkmn, mId);
+      defenderPkmn.currentHp = Math.max(0, defenderPkmn.currentHp - res.damage);
+      let bonusNote = '';
+      if (maxMeta?.statChange && res.damage > 0) {
+        const applied = applyMaxMoveStatBonus(attackerPkmn, defenderPkmn, maxMeta);
+        attackerTeam[attackerIdx] = applied.attacker;
+        defenderTeam[defenderIdx] = applied.defender;
+        bonusNote = applied.note;
+      }
+      logs.push(`[${attackerName}] ${res.logMessage}${bonusNote}`);
+    };
 
     // 2. Determine move turn order
     if (hostAct.type === 'move' && guestAct.type === 'move') {
@@ -403,36 +535,42 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
         hostGoesFirst = Math.random() < 0.5;
       }
 
-      const executeAttack = (attackerPkmn: PokemonInstance, defenderPkmn: PokemonInstance, mId: string, attackerName: string) => {
-        if (attackerPkmn.currentHp <= 0) return;
-        const res = calculateDamage(attackerPkmn, defenderPkmn, mId);
-        defenderPkmn.currentHp = Math.max(0, defenderPkmn.currentHp - res.damage);
-        logs.push(`[${attackerName}] ${res.logMessage}`);
-      };
-
       if (hostGoesFirst) {
-        executeAttack(hPkmnCurrent, gPkmnCurrent, hostAct.moveId!, data.hostNickname);
-        if (gPkmnCurrent.currentHp > 0) {
-          executeAttack(gPkmnCurrent, hPkmnCurrent, guestAct.moveId!, data.guestNickname);
+        executeAttack(hostTeam, hostActiveIdx, guestTeam, guestActiveIdx, hostAct.moveId!, data.hostNickname);
+        if (guestTeam[guestActiveIdx].currentHp > 0) {
+          executeAttack(guestTeam, guestActiveIdx, hostTeam, hostActiveIdx, guestAct.moveId!, data.guestNickname);
         }
       } else {
-        executeAttack(gPkmnCurrent, hPkmnCurrent, guestAct.moveId!, data.guestNickname);
-        if (hPkmnCurrent.currentHp > 0) {
-          executeAttack(hPkmnCurrent, gPkmnCurrent, hostAct.moveId!, data.hostNickname);
+        executeAttack(guestTeam, guestActiveIdx, hostTeam, hostActiveIdx, guestAct.moveId!, data.guestNickname);
+        if (hostTeam[hostActiveIdx].currentHp > 0) {
+          executeAttack(hostTeam, hostActiveIdx, guestTeam, guestActiveIdx, hostAct.moveId!, data.hostNickname);
         }
       }
     } else if (hostAct.type === 'move' && guestAct.type === 'switch') {
-      const hPkmnCurrent = hostTeam[hostActiveIdx];
-      const gPkmnCurrent = guestTeam[guestActiveIdx];
-      const res = calculateDamage(hPkmnCurrent, gPkmnCurrent, hostAct.moveId!);
-      gPkmnCurrent.currentHp = Math.max(0, gPkmnCurrent.currentHp - res.damage);
-      logs.push(`[${data.hostNickname}] ${res.logMessage}`);
+      executeAttack(hostTeam, hostActiveIdx, guestTeam, guestActiveIdx, hostAct.moveId!, data.hostNickname);
     } else if (guestAct.type === 'move' && hostAct.type === 'switch') {
-      const hPkmnCurrent = hostTeam[hostActiveIdx];
-      const gPkmnCurrent = guestTeam[guestActiveIdx];
-      const res = calculateDamage(gPkmnCurrent, hPkmnCurrent, guestAct.moveId!);
-      hPkmnCurrent.currentHp = Math.max(0, hPkmnCurrent.currentHp - res.damage);
-      logs.push(`[${data.guestNickname}] ${res.logMessage}`);
+      executeAttack(guestTeam, guestActiveIdx, hostTeam, hostActiveIdx, guestAct.moveId!, data.guestNickname);
+    }
+
+    // 2.5 End-of-turn Dynamax countdown & clear Max Guard
+    for (const [teamRef, activeIdx, ownerName] of [
+      [hostTeam, hostActiveIdx, data.hostNickname],
+      [guestTeam, guestActiveIdx, data.guestNickname],
+    ] as const) {
+      const active = teamRef[activeIdx];
+      if (!active) continue;
+      active.protected = false;
+      if (active.currentHp <= 0 && active.isDynamax) {
+        teamRef[activeIdx] = revertDynamax(active);
+      } else if (active.isDynamax) {
+        const nextTurns = (active.dynamaxTurnsLeft ?? 1) - 1;
+        if (nextTurns <= 0) {
+          teamRef[activeIdx] = revertDynamax(active);
+          logs.push(`☁️ A energia Dynamax de ${active.displayName} (${ownerName}) terminou!`);
+        } else {
+          active.dynamaxTurnsLeft = nextTurns;
+        }
+      }
     }
 
     // 3. Check fainted active pokemon & auto-switch if possible
@@ -528,6 +666,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-3 sm:p-4 flex flex-col justify-between select-none">
+      <TransformationOverlay event={transformEvent} />
       
       {/* Top Header Bar */}
       <div className="flex items-center justify-between mb-3 max-w-4xl mx-auto w-full">
@@ -907,31 +1046,49 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                   className="relative flex flex-col justify-center items-center w-36 h-36 sm:w-44 sm:h-44 pr-2 pt-1"
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-emerald-950 to-teal-950 border border-emerald-500/30 shadow-lg opacity-90 blur-[1px]"></div>
-                  <img
-                    src={getPokemonDisplaySprite(opponentActivePkmn, 'front', spriteStyle)}
-                    alt={opponentActivePkmn.displayName}
-                    data-pokemon-sprite="true"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      const target = e.currentTarget as HTMLImageElement;
-                      const fallback = getPokemonFallbackSprite(opponentActivePkmn, 'front', spriteStyle);
-                      if (fallback && target.src !== fallback) {
-                        target.src = fallback;
-                      }
-                    }}
-                    style={getPokemonSpriteStyle(opponentActivePkmn)}
-                    className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 transition-all duration-300 animate-intro-enemy ${
-                      attackerLunge === 'opponent' ? 'animate-lunge-enemy' : ''
-                    } ${pvpFaintTarget === 'opponent' ? 'animate-faint-defeat' : ''} ${
-                      opponentActivePkmn.pokedexId === 0 || opponentActivePkmn.name.toLowerCase() === 'missingno'
-                        ? 'missingno-pixel-glitch'
-                        : ''
-                    } ${
-                      opponentActivePkmn.pokedexId === 666 || opponentActivePkmn.name.toLowerCase() === 'ghost'
-                        ? 'ghost-aura'
-                        : ''
+                  {opponentActivePkmn.isDynamax && (
+                    <DynamaxOverlay turnsLeft={opponentActivePkmn.dynamaxTurnsLeft} isGigantamax={opponentActivePkmn.isGigantamax} />
+                  )}
+                  <div
+                    className={`relative z-10 flex items-center justify-center transition-transform duration-300 ${
+                      opponentActivePkmn.isDynamax ? 'dynamax-scale-enemy' : ''
                     }`}
-                  />
+                  >
+                    <img
+                      key={`opp_${opponentActivePkmn.instanceId || opponentActivePkmn.pokedexId}_${opponentActivePkmn.isDynamax ? 'dmax' : opponentActivePkmn.isMega ? 'mega' : 'base'}`}
+                      src={getPokemonDisplaySprite(opponentActivePkmn, 'front', spriteStyle)}
+                      alt={opponentActivePkmn.displayName}
+                      data-pokemon-sprite="true"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget as HTMLImageElement;
+                        const fallback = getPokemonFallbackSprite(opponentActivePkmn, 'front', spriteStyle);
+                        if (fallback && target.src !== fallback) {
+                          target.src = fallback;
+                        }
+                      }}
+                      style={getPokemonSpriteStyle(opponentActivePkmn)}
+                      className={`w-32 h-32 sm:w-40 sm:h-40 object-contain transition-all duration-300 animate-intro-enemy ${
+                        opponentActivePkmn.isDynamax ? 'dynamax-sprite-effect' : ''
+                      } ${
+                        attackerLunge === 'opponent' ? 'animate-lunge-enemy' : ''
+                      } ${
+                        pvpFaintTarget === 'opponent'
+                          ? 'animate-faint-defeat'
+                          : opponentActivePkmn.currentHp <= 0
+                          ? 'animate-faint-stay'
+                          : ''
+                      } ${
+                        opponentActivePkmn.pokedexId === 0 || opponentActivePkmn.name.toLowerCase() === 'missingno'
+                          ? 'missingno-pixel-glitch'
+                          : ''
+                      } ${
+                        opponentActivePkmn.pokedexId === 666 || opponentActivePkmn.name.toLowerCase() === 'ghost'
+                          ? 'ghost-aura'
+                          : ''
+                      }`}
+                    />
+                  </div>
                 </div>
               )}
             </div>
@@ -946,34 +1103,52 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                   className="relative flex flex-col justify-center items-center w-36 h-36 sm:w-44 sm:h-44 pl-2 pb-1"
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-teal-950 to-emerald-950 border border-teal-500/30 shadow-lg opacity-90 blur-[1px]"></div>
-                  <img
-                    src={getPokemonDisplaySprite(myActivePkmn, 'back', spriteStyle)}
-                    alt={myActivePkmn.displayName}
-                    data-pokemon-sprite="true"
-                    referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      const target = e.currentTarget as HTMLImageElement;
-                      const fallback = getPokemonFallbackSprite(myActivePkmn, 'back', spriteStyle);
-                      const frontFallback = getPokemonFallbackSprite(myActivePkmn, 'front', spriteStyle);
-                      if (fallback && target.src !== fallback) {
-                        target.src = fallback;
-                      } else if (frontFallback && target.src !== frontFallback) {
-                        target.src = frontFallback;
-                      }
-                    }}
-                    style={getPokemonSpriteStyle(myActivePkmn)}
-                    className={`w-32 h-32 sm:w-40 sm:h-40 object-contain relative z-10 scale-110 transition-all duration-300 animate-intro-player ${
-                      attackerLunge === 'player' ? 'animate-lunge-player' : ''
-                    } ${pvpFaintTarget === 'player' ? 'animate-faint-defeat' : ''} ${
-                      myActivePkmn.pokedexId === 0 || myActivePkmn.name.toLowerCase() === 'missingno'
-                        ? 'missingno-pixel-glitch'
-                        : ''
-                    } ${
-                      myActivePkmn.pokedexId === 666 || myActivePkmn.name.toLowerCase() === 'ghost'
-                        ? 'ghost-aura'
-                        : ''
+                  {myActivePkmn.isDynamax && (
+                    <DynamaxOverlay turnsLeft={myActivePkmn.dynamaxTurnsLeft} isGigantamax={myActivePkmn.isGigantamax} />
+                  )}
+                  <div
+                    className={`relative z-10 flex items-center justify-center transition-transform duration-300 ${
+                      myActivePkmn.isDynamax ? 'dynamax-scale-player' : 'scale-110'
                     }`}
-                  />
+                  >
+                    <img
+                      key={`my_${myActivePkmn.instanceId || myActivePkmn.pokedexId}_${myActivePkmn.isDynamax ? 'dmax' : myActivePkmn.isMega ? 'mega' : 'base'}`}
+                      src={getPokemonDisplaySprite(myActivePkmn, 'back', spriteStyle)}
+                      alt={myActivePkmn.displayName}
+                      data-pokemon-sprite="true"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        const target = e.currentTarget as HTMLImageElement;
+                        const fallback = getPokemonFallbackSprite(myActivePkmn, 'back', spriteStyle);
+                        const frontFallback = getPokemonFallbackSprite(myActivePkmn, 'front', spriteStyle);
+                        if (fallback && target.src !== fallback) {
+                          target.src = fallback;
+                        } else if (frontFallback && target.src !== frontFallback) {
+                          target.src = frontFallback;
+                        }
+                      }}
+                      style={getPokemonSpriteStyle(myActivePkmn)}
+                      className={`w-32 h-32 sm:w-40 sm:h-40 object-contain transition-all duration-300 animate-intro-player ${
+                        myActivePkmn.isDynamax ? 'dynamax-sprite-effect' : ''
+                      } ${
+                        attackerLunge === 'player' ? 'animate-lunge-player' : ''
+                      } ${
+                        pvpFaintTarget === 'player'
+                          ? 'animate-faint-defeat'
+                          : myActivePkmn.currentHp <= 0
+                          ? 'animate-faint-stay'
+                          : ''
+                      } ${
+                        myActivePkmn.pokedexId === 0 || myActivePkmn.name.toLowerCase() === 'missingno'
+                          ? 'missingno-pixel-glitch'
+                          : ''
+                      } ${
+                        myActivePkmn.pokedexId === 666 || myActivePkmn.name.toLowerCase() === 'ghost'
+                          ? 'ghost-aura'
+                          : ''
+                      }`}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -984,6 +1159,16 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                     <span className="capitalize text-white font-extrabold">
                       {myActivePkmn?.displayName}
                     </span>
+                    {myActivePkmn?.isMega && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-pink-500/30 text-pink-200">
+                        MEGA
+                      </span>
+                    )}
+                    {myActivePkmn?.isDynamax && (
+                      <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-rose-600/80 text-white">
+                        {myActivePkmn.isGigantamax ? 'G-MAX' : 'D-MAX'} {myActivePkmn.dynamaxTurnsLeft}T
+                      </span>
+                    )}
                     <RarityBadge
                       pokedexId={myActivePkmn?.pokedexId}
                       isRestricted={myActivePkmn?.isRestricted}
@@ -1099,10 +1284,58 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
               </div>
             ) : menuMode === 'moves' ? (
               <div className="space-y-2">
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Escolha o Golpe de Ataque:
-                  </span>
+                <div className="flex justify-between items-center mb-1 flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
+                      Escolha o Golpe:
+                    </span>
+                    {(() => {
+                      const isHost = battleData?.hostUid === userCloudProfile.uid;
+                      const megaUsed = isHost ? Boolean(battleData?.hostMegaUsed) : Boolean(battleData?.guestMegaUsed);
+                      const dmaxUsed = isHost ? Boolean(battleData?.hostDynamaxUsed) : Boolean(battleData?.guestDynamaxUsed);
+                      const availMega = myActivePkmn
+                        ? getAvailableMegaEvolution(myActivePkmn.pokedexId, myActivePkmn.heldItem, userInventory)
+                        : null;
+                      const showMega = myActivePkmn && !megaUsed && !myActivePkmn.isMega && !myActivePkmn.isDynamax && !isDynamaxPending && Boolean(availMega);
+                      const showDmax = myActivePkmn && !dmaxUsed && Boolean(myActivePkmn.canDynamax) && !myActivePkmn.isDynamax && !myActivePkmn.isMega && !isMegaPending;
+                      return (
+                        <>
+                          {showMega && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setIsMegaPending(!isMegaPending);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black border ${
+                                isMegaPending
+                                  ? 'bg-pink-500 border-pink-200 text-white animate-pulse'
+                                  : 'bg-slate-950 border-pink-500/50 text-pink-300'
+                              }`}
+                            >
+                              ⚡ {isMegaPending ? 'MEGA ATIVA!' : 'MEGA'}
+                            </button>
+                          )}
+                          {showDmax && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                setIsDynamaxPending(!isDynamaxPending);
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-[10px] font-black border ${
+                                isDynamaxPending
+                                  ? 'bg-rose-600 border-rose-200 text-white animate-pulse'
+                                  : 'bg-slate-950 border-rose-500/50 text-rose-300'
+                              }`}
+                            >
+                              ☁️ {isDynamaxPending ? 'DYNAMAX ATIVO!' : myActivePkmn?.isGigantamax ? 'GIGANTAMAX' : 'DYNAMAX'}
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
                   <button
                     onClick={() => setMenuMode('main')}
                     className="text-[10px] text-indigo-400 hover:underline font-bold"
@@ -1113,22 +1346,35 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   {myActivePkmn?.moves.map((m, mIdx) => {
                     const mData = getMove(m.moveId);
+                    const maxMeta = myActivePkmn.isDynamax || isDynamaxPending ? getMaxMoveMeta(mData) : null;
                     return (
                       <button
                         key={`${m.moveId}_${mIdx}`}
                         disabled={m.pp <= 0}
                         onClick={() => handleSendAction({ type: 'move', moveId: m.moveId })}
-                        className="p-3 bg-slate-950 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 rounded-xl text-left flex flex-col justify-between transition-all active:scale-95 disabled:opacity-40"
+                        className={`p-3 border rounded-xl text-left flex flex-col justify-between transition-all active:scale-95 disabled:opacity-40 ${
+                          maxMeta
+                            ? 'bg-red-950/60 border-rose-500/60 hover:bg-red-900/60'
+                            : 'bg-slate-950 hover:bg-slate-800 border-slate-800 hover:border-slate-700'
+                        }`}
                       >
-                        <div className="flex justify-between items-center w-full mb-1">
-                          <span className="font-bold text-xs text-white capitalize truncate">{mData.name}</span>
-                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase ${TYPE_COLORS[mData.type].bg} ${TYPE_COLORS[mData.type].text}`}>
+                        <div className="flex justify-between items-center w-full mb-1 gap-1">
+                          <span className="font-bold text-xs text-white capitalize truncate">
+                            {maxMeta ? maxMeta.name : mData.name}
+                          </span>
+                          <span className={`text-[9px] px-1.5 py-0.5 rounded font-black uppercase shrink-0 ${TYPE_COLORS[mData.type].bg} ${TYPE_COLORS[mData.type].text}`}>
                             {TYPE_NAMES_PT[mData.type]}
                           </span>
                         </div>
                         <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono w-full">
-                          <span>{mData.power > 0 ? `Poder: ${mData.power}` : 'Status'}</span>
-                          <span>PP: {m.pp}/{m.maxPp}</span>
+                          <span>
+                            {maxMeta
+                              ? `${maxMeta.isGuard ? 'Protege' : `Poder: ${maxMeta.power}`}`
+                              : mData.power > 0
+                              ? `Poder: ${mData.power}`
+                              : 'Status'}
+                          </span>
+                          <span>{maxMeta ? maxMeta.effectText : `PP: ${m.pp}/${m.maxPp}`}</span>
                         </div>
                       </button>
                     );

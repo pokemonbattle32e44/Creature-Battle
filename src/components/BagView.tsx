@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ArrowLeft, Backpack, Heart, Sparkles, BookOpen, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { ArrowLeft, Backpack, Sparkles, GripVertical } from 'lucide-react';
 import { PokemonInstance, Item } from '../types/pokemon';
 import { ITEMS_DATABASE } from '../data/itemsData';
 import { getMove } from '../data/movesData';
@@ -31,6 +31,29 @@ export const BagView: React.FC<BagViewProps> = ({
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [selectedPokemonIndex, setSelectedPokemonIndex] = useState<number | null>(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [draggedItemId, setDraggedItemId] = useState<string | null>(null);
+  const [dragPos, setDragPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [hoveredPkmnIndex, setHoveredPkmnIndex] = useState<number | null>(null);
+
+  const dragRef = useRef<{
+    active: boolean;
+    itemId: string | null;
+    startX: number;
+    startY: number;
+    timer: ReturnType<typeof setTimeout> | null;
+    pointerType: string;
+  }>({
+    active: false,
+    itemId: null,
+    startX: 0,
+    startY: 0,
+    timer: null,
+    pointerType: 'mouse',
+  });
+  const justDraggedAtRef = useRef<number>(0);
+  const handleUseRef = useRef<(item: Item, pkmnIndex: number) => void>(() => {});
+  const invRef = useRef(userInventory);
+  invRef.current = userInventory;
 
   const ownedItems = Object.entries(ITEMS_DATABASE)
     .map(([id, item]) => {
@@ -188,8 +211,153 @@ export const BagView: React.FC<BagViewProps> = ({
     setTimeout(() => setToastMsg(null), 2500);
   };
 
+  handleUseRef.current = handleUseItemOnPokemon;
+
+  const findTargetPokemonIdx = (x: number, y: number): number | null => {
+    const el = document.elementFromPoint(x, y) as HTMLElement | null;
+    if (!el) return null;
+    const card = el.closest('[data-bag-drop-pkmn]') as HTMLElement | null;
+    if (!card) return null;
+    const idx = Number(card.getAttribute('data-bag-drop-pkmn'));
+    return Number.isNaN(idx) ? null : idx;
+  };
+
+  const clearDragTimer = () => {
+    if (dragRef.current.timer) {
+      clearTimeout(dragRef.current.timer);
+      dragRef.current.timer = null;
+    }
+  };
+
+  const activateItemDrag = (itemId: string, x: number, y: number) => {
+    clearDragTimer();
+    const meta = ITEMS_DATABASE[itemId];
+    if (!meta || meta.category === 'incense') return;
+    dragRef.current.active = true;
+    dragRef.current.itemId = itemId;
+    setSelectedItem(meta);
+    setDraggedItemId(itemId);
+    setDragPos({ x, y });
+    setHoveredPkmnIndex(findTargetPokemonIdx(x, y));
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(15);
+      } catch {
+        // ignore unsupported vibration
+      }
+    }
+  };
+
+  useEffect(() => {
+    const onPointerMove = (e: PointerEvent) => {
+      const state = dragRef.current;
+      if (!state.itemId) return;
+
+      const dist = Math.hypot(e.clientX - state.startX, e.clientY - state.startY);
+      if (!state.active) {
+        if (state.pointerType === 'mouse' && dist >= 6) {
+          activateItemDrag(state.itemId, e.clientX, e.clientY);
+        } else if (state.pointerType !== 'mouse' && dist >= 10) {
+          // User is scrolling vertically on touch
+          clearDragTimer();
+          state.itemId = null;
+        }
+        return;
+      }
+
+      setDragPos({ x: e.clientX, y: e.clientY });
+      setHoveredPkmnIndex(findTargetPokemonIdx(e.clientX, e.clientY));
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (dragRef.current.active) {
+        e.preventDefault();
+      }
+    };
+
+    const finishDrag = (e: PointerEvent) => {
+      const state = dragRef.current;
+      clearDragTimer();
+      if (state.active && state.itemId) {
+        const targetIdx = findTargetPokemonIdx(e.clientX, e.clientY);
+        if (targetIdx !== null) {
+          const item = ITEMS_DATABASE[state.itemId];
+          if (item && item.category !== 'incense') {
+            if ((invRef.current[state.itemId] || 0) <= 0) {
+              setToastMsg('Você não possui mais deste item!');
+              setTimeout(() => setToastMsg(null), 2500);
+            } else {
+              handleUseRef.current(item, targetIdx);
+            }
+          }
+        }
+        justDraggedAtRef.current = Date.now();
+      }
+      state.active = false;
+      state.itemId = null;
+      setDraggedItemId(null);
+      setHoveredPkmnIndex(null);
+    };
+
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', finishDrag);
+    window.addEventListener('pointercancel', finishDrag);
+    window.addEventListener('touchmove', onTouchMove, { passive: false });
+
+    return () => {
+      clearDragTimer();
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', finishDrag);
+      window.removeEventListener('pointercancel', finishDrag);
+      window.removeEventListener('touchmove', onTouchMove);
+    };
+  }, []);
+
+  const beginItemPointerDrag = (e: React.PointerEvent, item: Item, immediateTouch = false) => {
+    if (item.category === 'incense') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    clearDragTimer();
+    dragRef.current = {
+      active: false,
+      itemId: item.id,
+      startX: e.clientX,
+      startY: e.clientY,
+      timer: null,
+      pointerType: e.pointerType,
+    };
+
+    if (immediateTouch && e.pointerType !== 'mouse') {
+      activateItemDrag(item.id, e.clientX, e.clientY);
+    } else if (e.pointerType !== 'mouse') {
+      const cx = e.clientX;
+      const cy = e.clientY;
+      dragRef.current.timer = setTimeout(() => {
+        if (dragRef.current.itemId === item.id && !dragRef.current.active) {
+          activateItemDrag(item.id, cx, cy);
+        }
+      }, 170);
+    }
+  };
+
+  const draggedMeta = draggedItemId ? ITEMS_DATABASE[draggedItemId] : null;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 p-4 sm:p-6 flex flex-col justify-between select-none">
+      {/* Floating Ghost Preview during Touch/Mouse Drag */}
+      {draggedMeta && (
+        <div
+          className="fixed z-[90] pointer-events-none -translate-x-1/2 -translate-y-1/2 flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-900/95 border-2 border-teal-400 shadow-2xl shadow-teal-950/80"
+          style={{ left: dragPos.x, top: dragPos.y }}
+        >
+          <img
+            src={draggedMeta.sprite}
+            alt={draggedMeta.name}
+            referrerPolicy="no-referrer"
+            className="w-8 h-8 object-contain"
+          />
+          <span className="text-xs font-black text-white capitalize">{draggedMeta.name}</span>
+        </div>
+      )}
       
       {/* Top Bar */}
       <div>
@@ -220,8 +388,13 @@ export const BagView: React.FC<BagViewProps> = ({
           
           {/* Item List (7 cols) */}
           <div className="md:col-span-7 space-y-2">
-            <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-              Itens em Posse ({ownedItems.length})
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider">
+                Itens em Posse ({ownedItems.length})
+              </div>
+              <span className="text-[11px] text-teal-400/90 font-semibold">
+                Arraste um item até um Pokémon ou clique para usar
+              </span>
             </div>
 
             {ownedItems.length === 0 ? (
@@ -233,6 +406,8 @@ export const BagView: React.FC<BagViewProps> = ({
                 {ownedItems.map(({ item, count, isIncenseWithTime }) => {
                   const isSelected = selectedItem?.id === item.id;
                   const isActive = activeIncense === item.id;
+                  const isDraggable = item.category !== 'incense';
+                  const isDragging = draggedItemId === item.id;
                   const remSec = incenseTimers[item.id] ?? 1800;
                   const mins = Math.floor(remSec / 60);
                   const secs = remSec % 60;
@@ -241,24 +416,46 @@ export const BagView: React.FC<BagViewProps> = ({
                   return (
                     <button
                       key={item.id}
+                      onPointerDown={(e) => beginItemPointerDrag(e, item, false)}
                       onClick={() => {
+                        if (Date.now() - justDraggedAtRef.current < 220) return;
                         soundEngine.playClick();
                         setSelectedItem(item);
                       }}
                       className={`p-3 rounded-xl border text-left flex items-center justify-between transition-all ${
+                        isDraggable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'
+                      } ${
                         isSelected
                           ? 'bg-slate-800 border-teal-500 ring-2 ring-teal-500/30'
                           : 'bg-slate-900/80 border-slate-800 hover:border-slate-700'
-                      }`}
+                      } ${isDragging ? 'opacity-40 scale-95' : ''}`}
                     >
-                      <div className="flex items-center gap-3">
-                        <img src={item.sprite} alt={item.name} referrerPolicy="no-referrer" className="w-8 h-8 object-contain shrink-0" />
-                        <div>
-                          <h4 className="font-bold text-xs text-white capitalize leading-tight">{item.name}</h4>
+                      <div className="flex items-center gap-2 min-w-0">
+                        {isDraggable && (
+                          <div
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              beginItemPointerDrag(e, item, true);
+                            }}
+                            className="p-1 -ml-1 rounded-md text-slate-500 hover:text-teal-300 shrink-0 touch-none"
+                            title="Segure aqui para arrastar"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </div>
+                        )}
+                        <img
+                          src={item.sprite}
+                          alt={item.name}
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          className="w-8 h-8 object-contain shrink-0 pointer-events-none"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="font-bold text-xs text-white capitalize leading-tight truncate">{item.name}</h4>
                           <p className="text-[10px] text-slate-400 line-clamp-1">{item.description}</p>
                         </div>
                       </div>
-                      <span className="font-mono font-bold text-[10px] sm:text-xs text-teal-400 bg-slate-950 px-2 py-1 rounded-lg border border-slate-800 shrink-0">
+                      <span className="font-mono font-bold text-[10px] sm:text-xs text-teal-400 bg-slate-950 px-2 py-1 rounded-lg border border-slate-800 shrink-0 ml-2">
                         {isActive
                           ? `Ativo (${timeFormatted})`
                           : isIncenseWithTime
@@ -333,20 +530,40 @@ export const BagView: React.FC<BagViewProps> = ({
                 </div>
               )}
 
-              {/* Party Member List */}
+              {/* Party Member List (Drop Targets) */}
               <div className="space-y-2">
                 {playerTeam.map((pkmn, idx) => {
                   const heldItemData = pkmn.heldItem ? ITEMS_DATABASE[pkmn.heldItem] : null;
+                  const isDropHovered = hoveredPkmnIndex === idx && Boolean(draggedItemId);
                   return (
                     <div
                       key={`${pkmn.instanceId || 'pkmn'}_${idx}`}
-                      className="w-full bg-slate-950 border border-slate-800 p-2.5 rounded-xl flex items-center justify-between transition-all"
+                      data-bag-drop-pkmn={idx}
+                      className={`w-full p-2.5 rounded-xl flex items-center justify-between transition-all border ${
+                        isDropHovered
+                          ? 'bg-teal-500/20 border-teal-400 ring-2 ring-teal-400/50 scale-[1.02]'
+                          : draggedItemId
+                          ? 'bg-slate-950 border-dashed border-teal-500/50'
+                          : 'bg-slate-950 border-slate-800'
+                      }`}
                     >
-                      <div className="flex items-center gap-3">
-                        <img src={pkmn.sprites.front} alt={pkmn.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
-                        <div className="text-left">
-                          <div className="font-bold text-xs text-white capitalize flex items-center gap-1.5">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={pkmn.sprites.front}
+                          alt={pkmn.displayName}
+                          data-pokemon-sprite="true"
+                          draggable={false}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 object-contain shrink-0"
+                        />
+                        <div className="text-left min-w-0">
+                          <div className="font-bold text-xs text-white capitalize flex items-center gap-1.5 flex-wrap">
                             <span>{pkmn.isShiny ? `✨ ${pkmn.displayName}` : pkmn.displayName}</span>
+                            {isDropHovered && (
+                              <span className="text-[9px] bg-teal-500 text-slate-950 px-1.5 py-0.5 rounded font-black">
+                                SOLTE AQUI!
+                              </span>
+                            )}
                             {heldItemData && (
                               <span className="text-[9px] bg-amber-950/80 text-amber-300 border border-amber-600/50 px-1.5 py-0.2 rounded font-semibold flex items-center gap-1">
                                 🛡️ {heldItemData.name}
@@ -359,7 +576,7 @@ export const BagView: React.FC<BagViewProps> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {heldItemData && (
                           <button
                             type="button"
@@ -387,11 +604,11 @@ export const BagView: React.FC<BagViewProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            if (selectedItem) {
+                            if (selectedItem && selectedItem.category !== 'incense') {
                               handleUseItemOnPokemon(selectedItem, idx);
                             }
                           }}
-                          disabled={!selectedItem}
+                          disabled={!selectedItem || selectedItem.category === 'incense'}
                           className="px-3 py-1 text-xs font-bold bg-teal-600 hover:bg-teal-500 disabled:opacity-30 text-white rounded-lg transition-all active:scale-95 shadow-sm"
                         >
                           {selectedItem?.category === 'battle' || selectedItem?.category === 'mega_stone' ? 'Equipar' : 'Usar'}

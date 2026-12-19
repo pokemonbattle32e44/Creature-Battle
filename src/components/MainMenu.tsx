@@ -51,7 +51,7 @@ interface MainMenuProps {
   onChangeBiome?: (biome: BiomeType) => void;
   onToggleSound: () => void;
   onNavigate: (
-    view: 'grass' | 'shop' | 'bag' | 'team' | 'save' | 'pokedex' | 'pvp' | 'trade'
+    view: 'grass' | 'shop' | 'bag' | 'team' | 'save' | 'pokedex' | 'pvp' | 'trade' | 'raids'
   ) => void;
   onOpenAuth: () => void;
   onOpenFriends: () => void;
@@ -503,7 +503,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
       )}
 
       {/* Main Action Buttons Grid */}
-      <footer className="w-full max-w-5xl mx-auto grid grid-cols-2 sm:grid-cols-4 md:grid-cols-8 gap-2 z-10">
+      <footer className="w-full max-w-5xl mx-auto grid grid-cols-3 sm:grid-cols-5 md:grid-cols-9 gap-2 z-10">
         
         {/* Grama Alta Button */}
         <button
@@ -517,6 +517,20 @@ export const MainMenu: React.FC<MainMenuProps> = ({
             <Leaf className="w-4 h-4" />
           </div>
           <span>Grama</span>
+        </button>
+
+        {/* Reides Cooperativas Button */}
+        <button
+          onClick={() => {
+            soundEngine.playClick();
+            onNavigate('raids');
+          }}
+          className="py-3 px-2 bg-gradient-to-r from-fuchsia-600 to-purple-700 hover:from-fuchsia-500 hover:to-purple-600 text-white font-bold text-xs rounded-2xl shadow-lg shadow-purple-950/60 flex flex-col items-center justify-center gap-1.5 transition-all active:scale-95 group border border-fuchsia-400/40"
+        >
+          <div className="p-1.5 bg-white/10 rounded-xl group-hover:scale-110 transition-transform">
+            <Flame className="w-4 h-4" />
+          </div>
+          <span>Reides</span>
         </button>
 
         {/* PvP Online Button */}
