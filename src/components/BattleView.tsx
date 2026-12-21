@@ -40,6 +40,7 @@ import { getBiomeConfig } from '../data/environments';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT, getTypeEffectiveness } from '../data/typeChart';
 import { STARTERS_AND_POKEMON_DATABASE } from '../data/startersAndPokemon';
+import { getLevelUpMovesForRange } from '../utils/apiFetcher';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import confetti from 'canvas-confetti';
@@ -960,6 +961,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
     // Check Level Up loop
     let leveledUp = false;
+    const startingLevel = player.level;
     while (player.exp >= player.expToNext) {
       leveledUp = true;
       player.level += 1;
@@ -980,12 +982,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
       player.expToNext = Math.pow(player.level + 1, 3);
 
       addLog(`✨ PARABÉNS! ${player.isShiny ? '✨ ' : ''}${player.displayName} subiu para o NÍVEL ${player.level}!`);
+    }
 
-      // Check for new moves learned at this level
-      const baseData = STARTERS_AND_POKEMON_DATABASE[player.pokedexId];
-      if (baseData && baseData.levelUpMoves) {
-        const movesForThisLevel = baseData.levelUpMoves.filter((m) => m.level === player.level);
-        for (const nm of movesForThisLevel) {
+    if (leveledUp) {
+      soundEngine.playLevelUp();
+      // Faithfully check canonical level-up moves learned across all gained levels
+      try {
+        const learnedMoves = await getLevelUpMovesForRange(player.pokedexId, startingLevel, player.level);
+        for (const nm of learnedMoves) {
           if (!player.moves.some((m) => m.moveId === nm.moveId)) {
             const newMoveData = getMove(nm.moveId);
             if (player.moves.length < 4) {
@@ -997,16 +1001,36 @@ export const BattleView: React.FC<BattleViewProps> = ({
               addLog(`⚡ ${player.displayName} aprendeu ${newMoveData.name}!`);
             } else {
               const oldMove = getMove(player.moves[0].moveId);
-              player.moves = [...player.moves.slice(1), { moveId: nm.moveId, pp: newMoveData.pp, maxPp: newMoveData.maxPp }];
+              player.moves = [
+                ...player.moves.slice(1),
+                { moveId: nm.moveId, pp: newMoveData.pp, maxPp: newMoveData.maxPp },
+              ];
               addLog(`⚡ ${player.displayName} esqueceu ${oldMove.name} e aprendeu ${newMoveData.name}!`);
             }
           }
         }
+      } catch {
+        // Fallback to local STARTERS_AND_POKEMON_DATABASE if offline
+        const baseData = STARTERS_AND_POKEMON_DATABASE[player.pokedexId];
+        if (baseData?.levelUpMoves) {
+          for (const nm of baseData.levelUpMoves.filter((m) => m.level > startingLevel && m.level <= player.level)) {
+            if (!player.moves.some((m) => m.moveId === nm.moveId)) {
+              const newMoveData = getMove(nm.moveId);
+              if (player.moves.length < 4) {
+                player.moves.push({ moveId: nm.moveId, pp: newMoveData.pp, maxPp: newMoveData.maxPp });
+                addLog(`⚡ ${player.displayName} aprendeu ${newMoveData.name}!`);
+              } else {
+                const oldMove = getMove(player.moves[0].moveId);
+                player.moves = [
+                  ...player.moves.slice(1),
+                  { moveId: nm.moveId, pp: newMoveData.pp, maxPp: newMoveData.maxPp },
+                ];
+                addLog(`⚡ ${player.displayName} esqueceu ${oldMove.name} e aprendeu ${newMoveData.name}!`);
+              }
+            }
+          }
+        }
       }
-    }
-
-    if (leveledUp) {
-      soundEngine.playLevelUp();
     }
 
     // Wild Item Drop with event multiplier

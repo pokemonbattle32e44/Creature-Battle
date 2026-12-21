@@ -276,6 +276,7 @@ export interface PokemonInstance {
     targetId: number;
     targetName: string;
   };
+  evolutionDeclinedTargetId?: number;
   // Advanced Competitve Stats (Gen 6-9)
   nature?: PokemonNature;
   ivs?: IVs;

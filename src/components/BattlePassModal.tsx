@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Trophy,
   Gem,
@@ -259,6 +259,18 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
   const [encounterBanner, setEncounterBanner] = useState<string | null>(null);
   const [claimingTier, setClaimingTier] = useState<number | null>(null);
 
+  // Lock background lobby scroll while the Battle Pass modal is open
+  useEffect(() => {
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, []);
+
   let currentTier = 0;
   for (const t of BATTLE_PASS_TIERS) {
     if (currentXp >= t.requiredXp) {
@@ -333,8 +345,8 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-slate-900 border border-purple-500/35 rounded-3xl max-w-4xl w-full p-5 sm:p-6 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100 relative">
+    <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-2.5 sm:p-5 overflow-hidden overscroll-none">
+      <div className="bg-slate-900 border border-purple-500/35 rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[92vh] overflow-hidden text-slate-100 relative">
         {/* Background crystal ambient glows */}
         <div className="absolute -top-12 -right-12 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute -bottom-16 -left-16 w-72 h-72 bg-rose-600/10 rounded-full blur-3xl pointer-events-none" />
@@ -456,7 +468,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
 
         {/* Content Area */}
         {activeTab === 'encounters' ? (
-          <div className="flex-1 overflow-y-auto pr-1 space-y-3 custom-scrollbar relative">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y pr-1 space-y-3 custom-scrollbar relative">
             <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-purple-500/25 text-xs text-slate-300 flex items-center gap-2.5">
               <Swords className="w-4 h-4 text-purple-300 shrink-0" />
               <span>
@@ -563,7 +575,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
           </div>
         ) : (
           /* Tiers List */
-          <div className="flex-1 overflow-y-auto pr-1 space-y-2.5 custom-scrollbar relative">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y pr-1 space-y-2.5 custom-scrollbar relative">
             {BATTLE_PASS_TIERS.map((tier) => {
               const isUnlocked = currentXp >= tier.requiredXp;
               const isClaimed = claimedTiers.includes(tier.tier);

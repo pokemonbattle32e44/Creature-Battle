@@ -90,37 +90,37 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-4">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-5xl w-full p-6 shadow-2xl flex flex-col max-h-[92vh] overflow-hidden text-slate-100">
+    <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-2 sm:p-4 overscroll-contain">
+      <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-5xl w-full p-3 sm:p-6 shadow-2xl flex flex-col max-h-[94dvh] sm:max-h-[92vh] overflow-hidden text-slate-100">
         
         {/* Header */}
-        <div className="text-center mb-4">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold uppercase tracking-wider mb-1.5">
-            <Sparkles className="w-3.5 h-3.5" /> Iniciais Oficiais (Gens 1 a 9 + Pikachu)
+        <div className="text-center mb-2 sm:mb-4 shrink-0">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 sm:py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] sm:text-xs font-semibold uppercase tracking-wider mb-1">
+            <Sparkles className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> Iniciais Oficiais (Gens 1 a 9 + Pikachu)
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-white tracking-tight">
+          <h1 className="text-lg sm:text-3xl font-extrabold text-white tracking-tight">
             Selecione seu Pokémon Inicial
           </h1>
-          <p className="text-slate-400 text-xs mt-1">
+          <p className="text-slate-400 text-[11px] sm:text-xs mt-0.5 hidden sm:block">
             Escolha entre os <span className="text-emerald-400 font-bold">28 Iniciais Canônicos</span> de todas as gerações no 1º estágio ou o lendário <span className="text-yellow-400 font-bold">Pikachu</span>!
           </p>
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="flex flex-col sm:flex-row gap-2 mb-4">
+        <div className="flex flex-col sm:flex-row gap-1.5 sm:gap-2 mb-2 sm:mb-4 shrink-0">
           <div className="relative flex-1 items-center">
-            <Search className="absolute left-3.5 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+            <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Pesquise por nome ou ID (ex: Charmander, Cyndaquil, Froakie, Sprigatito, #25)..."
-              className="w-full bg-slate-800/80 border border-slate-700 rounded-xl pl-10 pr-4 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
+              placeholder="Pesquise por nome ou ID..."
+              className="w-full bg-slate-800/80 border border-slate-700 rounded-xl pl-9 pr-3 py-1.5 sm:py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all"
             />
           </div>
 
           {/* Gen Selector */}
-          <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-1">
+          <div className="flex gap-1 overflow-x-auto custom-scrollbar pb-0.5">
             {['all', 1, 2, 3, 4, 5, 6, 7, 8, 9].map((gen) => (
               <button
                 key={String(gen)}
@@ -128,13 +128,13 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
                   soundEngine.playClick();
                   setSelectedGen(gen as any);
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
+                className={`px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all ${
                   selectedGen === gen
                     ? 'bg-emerald-500 text-slate-950 shadow-md'
                     : 'bg-slate-800 text-slate-400 hover:bg-slate-700 border border-slate-700/60'
                 }`}
               >
-                {gen === 'all' ? 'Todas Gens' : `Gen ${gen}`}
+                {gen === 'all' ? 'Todas' : `Gen ${gen}`}
               </button>
             ))}
           </div>
@@ -142,51 +142,95 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
 
         {/* Error Alert */}
         {errorMessage && (
-          <div className="mb-3 p-3 bg-red-950/60 border border-red-800/60 rounded-xl flex items-center gap-2 text-red-300 text-xs animate-shake">
+          <div className="mb-2 p-2.5 bg-red-950/60 border border-red-800/60 rounded-xl flex items-center gap-2 text-red-300 text-xs animate-shake shrink-0">
             <ShieldAlert className="w-4 h-4 shrink-0 text-red-400" />
             <span>{errorMessage}</span>
           </div>
         )}
 
-        {/* Grid & Selected Preview */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 overflow-hidden flex-1">
+        {/* Mobile Compact Preview Banner (always visible on small screens!) */}
+        {selectedStarter && (
+          <div className="md:hidden mb-2 p-2.5 bg-slate-800/80 border border-emerald-500/40 rounded-xl flex items-center gap-3 shrink-0">
+            <div className="relative w-14 h-14 flex items-center justify-center bg-slate-900/80 rounded-xl border border-slate-700 shrink-0">
+              <img
+                src={getPokemonDisplaySprite(selectedStarter, 'artwork', spriteStyle)}
+                alt={selectedStarter.displayName}
+                data-pokemon-sprite="true"
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  const target = e.currentTarget as HTMLImageElement;
+                  const fallback = getPokemonFallbackSprite(selectedStarter, 'artwork', spriteStyle);
+                  if (fallback && target.src !== fallback) {
+                    target.src = fallback;
+                  }
+                }}
+                className="w-12 h-12 object-contain"
+              />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h2 className="text-sm font-black text-white capitalize truncate">{selectedStarter.displayName}</h2>
+                <span className="text-[10px] font-mono text-slate-400">#{String(selectedStarter.id).padStart(4, '0')}</span>
+              </div>
+              <div className="flex gap-1 mt-0.5 flex-wrap">
+                {selectedStarter.types.map((type) => (
+                  <span
+                    key={type}
+                    className={`text-[9px] px-1.5 py-0.5 rounded font-bold uppercase ${TYPE_COLORS[type].bg} ${TYPE_COLORS[type].text}`}
+                  >
+                    {TYPE_NAMES_PT[type]}
+                  </span>
+                ))}
+              </div>
+              <div className="text-[10px] font-mono text-slate-400 mt-1 flex gap-2 flex-wrap">
+                <span>HP {selectedStarter.baseStats.hp}</span>
+                <span>ATK {selectedStarter.baseStats.atk}</span>
+                <span>DEF {selectedStarter.baseStats.def}</span>
+                <span>VEL {selectedStarter.baseStats.spd}</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Grid & Desktop Preview */}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 sm:gap-5 overflow-hidden flex-1 min-h-0">
           
           {/* Starters Grid */}
-          <div className="md:col-span-7 overflow-y-auto pr-2 custom-scrollbar space-y-2">
-            <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2 flex justify-between">
+          <div className="md:col-span-7 overflow-y-auto overscroll-contain pr-1 sm:pr-2 custom-scrollbar space-y-2 min-h-0 h-full">
+            <div className="text-[11px] sm:text-xs font-semibold text-slate-400 uppercase tracking-wider mb-1.5 flex justify-between sticky top-0 bg-slate-900 py-0.5 z-10">
               <span>Opções Disponíveis ({filteredSpecies.length})</span>
-              {loading && <span className="text-emerald-400 animate-pulse">Carregando dados...</span>}
+              {loading && <span className="text-emerald-400 animate-pulse">Carregando...</span>}
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2 pb-2">
               {filteredSpecies.slice(0, 150).map((pkmn) => {
                 const isSelected = selectedStarter?.id === pkmn.id;
                 return (
                   <button
                     key={pkmn.id}
                     onClick={() => handleSelectSpecies(pkmn)}
-                    className={`relative p-2.5 rounded-xl border text-left transition-all flex flex-col items-center justify-between group ${
+                    className={`relative p-2 sm:p-2.5 rounded-xl border text-left transition-all flex flex-col items-center justify-between group ${
                       isSelected
                         ? 'bg-slate-800 border-emerald-500 ring-2 ring-emerald-500/30 shadow-lg scale-[1.02]'
                         : 'bg-slate-800/40 border-slate-700/60 hover:bg-slate-800/80 hover:border-slate-600'
                     }`}
                   >
-                    <div className="text-[10px] text-slate-400 font-mono self-start">#{String(pkmn.id).padStart(4, '0')}</div>
+                    <div className="text-[9px] sm:text-[10px] text-slate-400 font-mono self-start">#{String(pkmn.id).padStart(3, '0')}</div>
                     <img
                       src={`https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pkmn.id}.png`}
                       alt={pkmn.displayName}
                       data-pokemon-sprite="true"
                       referrerPolicy="no-referrer"
-                      className="w-14 h-14 object-contain my-1 group-hover:scale-110 transition-transform duration-200"
+                      className="w-11 h-11 sm:w-14 sm:h-14 object-contain my-0.5 sm:my-1 group-hover:scale-110 transition-transform duration-200"
                       loading="lazy"
                     />
-                    <div className="font-bold text-xs text-white capitalize text-center truncate w-full">
+                    <div className="font-bold text-[10px] sm:text-xs text-white capitalize text-center truncate w-full">
                       {pkmn.displayName}
                     </div>
-                    <div className="flex gap-1 mt-1 flex-wrap justify-center">
+                    <div className="flex gap-0.5 sm:gap-1 mt-0.5 sm:mt-1 flex-wrap justify-center">
                       {pkmn.types.map((type) => (
                         <span
                           key={type}
-                          className={`text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase ${TYPE_COLORS[type].bg} ${TYPE_COLORS[type].text}`}
+                          className={`text-[8px] sm:text-[9px] px-1 sm:px-1.5 py-0.5 rounded font-semibold uppercase ${TYPE_COLORS[type].bg} ${TYPE_COLORS[type].text}`}
                         >
                           {TYPE_NAMES_PT[type]}
                         </span>
@@ -203,8 +247,8 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
             )}
           </div>
 
-          {/* Selected Starter Preview Panel */}
-          <div className="md:col-span-5 bg-slate-800/50 border border-slate-700/60 rounded-xl p-4 flex flex-col justify-between items-center text-center relative overflow-hidden">
+          {/* Selected Starter Preview Panel (Desktop) */}
+          <div className="hidden md:flex md:col-span-5 bg-slate-800/50 border border-slate-700/60 rounded-xl p-4 flex-col justify-between items-center text-center relative overflow-y-auto custom-scrollbar min-h-0">
             {selectedStarter ? (
               <>
                 <div className="w-full">
@@ -274,6 +318,18 @@ export const StarterSelectModal: React.FC<StarterSelectModalProps> = ({ onSelect
             )}
           </div>
 
+        </div>
+
+        {/* Sticky Mobile Confirm Button */}
+        <div className="md:hidden pt-2 mt-1 border-t border-slate-800 shrink-0">
+          <button
+            onClick={handleConfirmSelect}
+            disabled={!selectedStarter || loading}
+            className="w-full py-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm rounded-xl shadow-lg shadow-emerald-950/50 flex items-center justify-center gap-2 transition-all active:scale-95 disabled:opacity-50"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {selectedStarter ? `Escolher ${selectedStarter.displayName}` : 'Selecione um Pokémon'}
+          </button>
         </div>
       </div>
     </div>

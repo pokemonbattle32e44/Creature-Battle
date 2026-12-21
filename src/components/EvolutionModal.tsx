@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, CheckCircle2, X } from 'lucide-react';
 import { PokemonInstance, PokemonBaseData } from '../types/pokemon';
-import { fetchPokemonData } from '../utils/apiFetcher';
-import { createPokemonInstance } from '../utils/pokemonCalc';
+import { fetchPokemonData, getLevelUpMovesForRange } from '../utils/apiFetcher';
+import { createPokemonInstance, calculateStat, getNatureMultiplier } from '../utils/pokemonCalc';
+import { getMove } from '../data/movesData';
 import { soundEngine } from '../utils/soundEngine';
 import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
 import confetti from 'canvas-confetti';
@@ -52,13 +53,56 @@ export const EvolutionModal: React.FC<EvolutionModalProps> = ({
     }, 2500);
   };
 
-  const handleFinish = () => {
+  const handleFinish = async () => {
     if (targetBaseData) {
       const evolved = createPokemonInstance(targetBaseData, pokemon.level, pokemon.isShiny);
+      // Preserve trainer's Pokémon identity, IVs, EVs, Nature, Tera Type, items & flags
+      const nature = pokemon.nature || evolved.nature;
+      const ivs = pokemon.ivs || evolved.ivs;
+      const evs = pokemon.evs || evolved.evs;
+      const newMaxHp = calculateStat(targetBaseData.baseStats.hp, pokemon.level, true, ivs?.hp ?? 31, evs?.hp ?? 0);
+      evolved.instanceId = pokemon.instanceId;
+      evolved.nature = nature;
+      evolved.ivs = ivs;
+      evolved.evs = evs;
+      evolved.teraType = pokemon.teraType || evolved.teraType;
       evolved.heldItem = pokemon.heldItem;
+      evolved.preferMegaForm = false;
+      evolved.canDynamax = pokemon.canDynamax;
+      evolved.isGigantamax = pokemon.isGigantamax;
+      evolved.isTitan = pokemon.isTitan;
+      evolved.maxHp = newMaxHp;
+      evolved.currentHp = newMaxHp;
+      evolved.calculatedStats = {
+        hp: newMaxHp,
+        atk: calculateStat(targetBaseData.baseStats.atk, pokemon.level, false, ivs?.atk ?? 31, evs?.atk ?? 0, getNatureMultiplier(nature, 'atk')),
+        def: calculateStat(targetBaseData.baseStats.def, pokemon.level, false, ivs?.def ?? 31, evs?.def ?? 0, getNatureMultiplier(nature, 'def')),
+        spAtk: calculateStat(targetBaseData.baseStats.spAtk, pokemon.level, false, ivs?.spAtk ?? 31, evs?.spAtk ?? 0, getNatureMultiplier(nature, 'spAtk')),
+        spDef: calculateStat(targetBaseData.baseStats.spDef, pokemon.level, false, ivs?.spDef ?? 31, evs?.spDef ?? 0, getNatureMultiplier(nature, 'spDef')),
+        spd: calculateStat(targetBaseData.baseStats.spd, pokemon.level, false, ivs?.spd ?? 31, evs?.spd ?? 0, getNatureMultiplier(nature, 'spd')),
+      };
       evolved.moves = [...pokemon.moves];
       evolved.exp = pokemon.exp;
       evolved.expToNext = pokemon.expToNext;
+      evolved.evolutionDeclinedTargetId = undefined;
+
+      // Faithfully learn any evolution move (level 0 in PokéAPI)
+      try {
+        const evoMoves = await getLevelUpMovesForRange(targetBaseData.id, pokemon.level, pokemon.level, true);
+        for (const nm of evoMoves) {
+          if (!evolved.moves.some((m) => m.moveId === nm.moveId)) {
+            const md = getMove(nm.moveId);
+            if (evolved.moves.length < 4) {
+              evolved.moves.push({ moveId: nm.moveId, pp: md.pp, maxPp: md.maxPp });
+            } else {
+              evolved.moves = [...evolved.moves.slice(1), { moveId: nm.moveId, pp: md.pp, maxPp: md.maxPp }];
+            }
+          }
+        }
+      } catch {
+        // ignore if offline
+      }
+
       onCompleteEvolution(evolved);
     }
   };

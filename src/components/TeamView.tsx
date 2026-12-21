@@ -8,6 +8,7 @@ import {
   ArrowRightLeft,
   GripVertical,
   Zap,
+  Sparkles,
 } from 'lucide-react';
 import { PokemonInstance } from '../types/pokemon';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
@@ -23,6 +24,7 @@ interface TeamViewProps {
   playerTeam: PokemonInstance[];
   pcBox: PokemonInstance[];
   onUpdateTeamAndBox: (team: PokemonInstance[], box: PokemonInstance[]) => void;
+  onManualEvolve?: (source: 'team' | 'box', index: number) => void;
   onBack: () => void;
 }
 
@@ -41,6 +43,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
   playerTeam,
   pcBox,
   onUpdateTeamAndBox,
+  onManualEvolve,
   onBack,
 }) => {
   const { spriteStyle } = useSpriteStyle();
@@ -620,6 +623,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
                             LÍDER
                           </span>
                         )}
+                        {pkmn.evolution?.minLevel && pkmn.level >= pkmn.evolution.minLevel && (
+                          <span className="text-[9px] bg-amber-500/20 text-amber-300 font-black px-1.5 py-0.5 rounded border border-amber-400/40 flex items-center gap-0.5">
+                            <Sparkles className="w-2.5 h-2.5" /> Evoluir
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-400 font-mono flex items-center gap-1.5 flex-wrap">
                         <span>
@@ -757,6 +765,14 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       {pkmn.displayName}
                     </span>
                     <span className="text-[9px] text-slate-400 font-mono">Nv.{pkmn.level}</span>
+                    {pkmn.evolution?.minLevel && pkmn.level >= pkmn.evolution.minLevel && (
+                      <span
+                        title="Pronto para evoluir!"
+                        className="absolute top-1 right-1 w-4 h-4 rounded-full bg-amber-500 text-slate-950 flex items-center justify-center shadow"
+                      >
+                        <Sparkles className="w-2.5 h-2.5" />
+                      </span>
+                    )}
                   </div>
                 );
               })}
@@ -934,6 +950,23 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       </div>
                     );
                   })()}
+                  {onManualEvolve &&
+                    selectedPokemon.evolution?.minLevel &&
+                    selectedPokemon.level >= selectedPokemon.evolution.minLevel && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          soundEngine.playClick();
+                          const targetIdx =
+                            selectedSource === 'team' ? selectedTeamIndex : selectedBoxPkmnIndex ?? 0;
+                          onManualEvolve(selectedSource, targetIdx);
+                        }}
+                        className="mt-2.5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-emerald-500 hover:from-amber-400 hover:to-emerald-400 text-slate-950 font-black text-xs shadow-lg shadow-emerald-950/40 transition-all active:scale-95"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        Evoluir Agora!
+                      </button>
+                    )}
                 </div>
               </div>
 

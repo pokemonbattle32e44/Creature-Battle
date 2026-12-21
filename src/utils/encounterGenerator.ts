@@ -107,17 +107,88 @@ export async function generateWildEncounter(
     return reqMin <= leadLevel;
   };
 
+  // Biome-accurate type rules so Pokémon always match the region they appear in
+  // (e.g. no Magikarp/Water-only Pokémon in plains/forests/deserts/volcanoes!)
+  const BIOME_TYPE_RULES: Record<BiomeType, { allowed: string[]; blocked: string[] }> = {
+    forest: {
+      allowed: ['grass', 'bug', 'normal', 'flying', 'poison', 'fairy'],
+      blocked: ['water', 'fire', 'ice', 'rock', 'steel', 'dragon'],
+    },
+    ocean: {
+      allowed: ['water', 'flying', 'ice'],
+      blocked: ['fire', 'ground', 'rock', 'grass', 'bug', 'fighting', 'ghost', 'steel'],
+    },
+    plain: {
+      allowed: ['normal', 'electric', 'fighting', 'flying', 'fairy', 'grass', 'ground'],
+      blocked: ['water', 'ice', 'ghost', 'dragon', 'steel', 'rock'],
+    },
+    desert: {
+      allowed: ['ground', 'rock', 'steel', 'fire', 'bug', 'dark'],
+      blocked: ['water', 'ice', 'grass', 'fairy', 'ghost'],
+    },
+    cave: {
+      allowed: ['rock', 'ground', 'poison', 'ghost', 'dark', 'steel', 'electric', 'bug', 'dragon'],
+      blocked: ['water', 'grass', 'fire', 'ice', 'fairy', 'flying'],
+    },
+    mountain: {
+      allowed: ['ice', 'rock', 'steel', 'dragon', 'flying', 'fighting'],
+      blocked: ['water', 'fire', 'grass', 'bug', 'poison', 'ground'],
+    },
+    volcano: {
+      allowed: ['fire', 'rock', 'ground', 'dragon', 'steel', 'dark'],
+      blocked: ['water', 'ice', 'grass', 'fairy', 'bug', 'flying'],
+    },
+    swamp: {
+      allowed: ['poison', 'water', 'bug', 'ghost', 'dark', 'ground', 'grass', 'dragon'],
+      blocked: ['fire', 'ice', 'rock', 'steel', 'electric', 'fairy'],
+    },
+    ruins: {
+      allowed: ['psychic', 'ghost', 'rock', 'steel', 'ground', 'dragon', 'dark', 'fairy'],
+      blocked: ['water', 'ice', 'bug', 'grass'],
+    },
+  };
+
+  // Curated pool IDs are always trusted for their own biome
   const biomeConfig = getBiomeConfig(currentBiome);
+  const curatedIdsForBiome = new Set(biomeConfig.encounterPool.map((e) => e.id));
+  const biomeRule = BIOME_TYPE_RULES[currentBiome] || BIOME_TYPE_RULES.forest;
+
+  const matchesBiomeHabitat = (id: number, types: string[]): boolean => {
+    if (curatedIdsForBiome.has(id)) return true;
+    // Allow Ditto in ruins (canonical!)
+    if (currentBiome === 'ruins' && id === 132) return true;
+    // Block if ANY type is strictly forbidden for this biome (prevents e.g. Water/Ground or Water/Flying in plains)
+    if (types.some((t) => biomeRule.blocked.includes(t))) return false;
+    // Must have at least one allowed type for this biome
+    return types.some((t) => biomeRule.allowed.includes(t));
+  };
+
   let chosenSpeciesId: number | null = null;
 
-  // Build reusable level-safe National Pokedex candidate pool
+  // Build reusable level-safe AND biome-accurate National Pokedex candidate pool
   const buildCandidatePool = (excludedIds: Set<number> = new Set()) => {
     let pool = NATIONAL_POKEDEX_INDEX.filter((entry) => {
       if (excludedIds.has(entry.id)) return false;
       if (!isAllowedForLevel(entry.id, entry.name)) return false;
-      if (chosenTier === 'pseudo') return entry.isPseudoLegendary;
+      if (chosenTier === 'pseudo') return entry.isPseudoLegendary && matchesBiomeHabitat(entry.id, entry.types);
       return !entry.isRestricted && !entry.isMythical && !entry.isPseudoLegendary && !entry.isUltraBeast && !entry.isParadox;
     });
+
+    // Enforce biome habitat matching when no explicit type incense overrides it
+    if (!typeFilter) {
+      const biomeMatched = pool.filter((e) => matchesBiomeHabitat(e.id, e.types));
+      if (biomeMatched.length > 0) {
+        pool = biomeMatched;
+      } else {
+        // Fallback strictly to curated biome pool (never jump to an unrelated biome!)
+        const curatedFallback = NATIONAL_POKEDEX_INDEX.filter(
+          (e) => !excludedIds.has(e.id) && curatedIdsForBiome.has(e.id) && isAllowedForLevel(e.id, e.name)
+        );
+        if (curatedFallback.length > 0) {
+          pool = curatedFallback;
+        }
+      }
+    }
 
     // If player lead is below level 10 and tier is regular, strictly keep basic (unevolved) species
     if (leadLevel < 10 && chosenTier === 'regular') {
@@ -143,26 +214,28 @@ export async function generateWildEncounter(
     }
 
     if (pool.length === 0) {
-      // Safe ultimate fallback: basic stage-1 Pokémon that can appear at any level
+      // Safe ultimate fallback: basic stage-1 Pokémon from the current biome
       pool = NATIONAL_POKEDEX_INDEX.filter(
         (e) =>
           !excludedIds.has(e.id) &&
           !isSpecialNaturalBlocked(e.id, e.name) &&
           e.isStage1Basic &&
+          matchesBiomeHabitat(e.id, e.types) &&
           getMinSpawnLevel(e.id) <= leadLevel
       );
     }
 
     if (pool.length === 0) {
-      pool = NATIONAL_POKEDEX_INDEX.filter((e) => e.id === 16 || e.id === 19 || e.id === 25);
+      const firstCurated = biomeConfig.encounterPool[0]?.id || 16;
+      pool = NATIONAL_POKEDEX_INDEX.filter((e) => e.id === firstCurated || e.id === 16 || e.id === 19);
     }
 
     return pool;
   };
 
-  // Pick from biome encounter table (65% chance when no special incense / type filter)
-  // Note: ignore legacy legendary incense since legendaries only appear via Raids/Gifts/Broadcasts
-  if (!isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.65) {
+  // Pick from curated biome encounter table (78% chance when no special incense / type filter)
+  // The remaining 22% picks strictly from biome-matched National Pokédex species!
+  if (!isPseudoIncense && !typeFilter && chosenTier === 'regular' && Math.random() < 0.78) {
     // Strictly filter out Legendaries, Mythicals, Ultra Beasts, Paradox, Ghost (9999), MissingNO (0), and any species whose minSpawnLevel > leadLevel
     const table = biomeConfig.encounterPool.filter((e) => isAllowedForLevel(e.id, e.name));
 

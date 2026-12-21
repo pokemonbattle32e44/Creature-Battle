@@ -114,7 +114,7 @@ export default function App() {
   const [wildPokemon, setWildPokemon] = useState<PokemonInstance | null>(null);
 
   // Evolution queue
-  const [evolvingPokemonIndex, setEvolvingPokemonIndex] = useState<number | null>(null);
+  const [evolvingTarget, setEvolvingTarget] = useState<{ source: 'team' | 'box'; index: number; returnView: 'main' | 'team' } | null>(null);
 
   // Sound state
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
@@ -741,13 +741,17 @@ export default function App() {
       syncUserToCloud(updatedProfile);
     }
 
-    // Check for evolution in team
+    // Check for evolution in team (skip Pokémon whose evolution the player already declined!)
     const evolvableIndex = updatedTeam.findIndex(
-      (p) => p.evolution && p.evolution.minLevel && p.level >= p.evolution.minLevel
+      (p) =>
+        p.evolution &&
+        p.evolution.minLevel &&
+        p.level >= p.evolution.minLevel &&
+        p.evolutionDeclinedTargetId !== p.evolution.targetId
     );
 
     if (evolvableIndex !== -1) {
-      setEvolvingPokemonIndex(evolvableIndex);
+      setEvolvingTarget({ source: 'team', index: evolvableIndex, returnView: 'main' });
     } else {
       setCurrentView('main');
     }
@@ -1041,29 +1045,105 @@ export default function App() {
   };
 
   const handleCompleteEvolution = (evolvedPokemon: PokemonInstance) => {
-    if (evolvingPokemonIndex !== null) {
-      const updatedTeam = [...playerTeam];
-      updatedTeam[evolvingPokemonIndex] = evolvedPokemon;
+    if (!evolvingTarget) return;
+
+    const updatedTeam = [...playerTeam];
+    const updatedBox = [...pcBox];
+
+    if (evolvingTarget.source === 'team') {
+      updatedTeam[evolvingTarget.index] = evolvedPokemon;
       setPlayerTeam(updatedTeam);
+    } else {
+      updatedBox[evolvingTarget.index] = evolvedPokemon;
+      setPcBox(updatedBox);
+    }
 
-      const newSeen = Array.from(new Set([...pokedexSeen, evolvedPokemon.pokedexId]));
-      const newCaught = Array.from(new Set([...pokedexCaught, evolvedPokemon.pokedexId]));
-      setPokedexSeen(newSeen);
-      setPokedexCaught(newCaught);
+    const newSeen = Array.from(new Set([...pokedexSeen, evolvedPokemon.pokedexId]));
+    const newCaught = Array.from(new Set([...pokedexCaught, evolvedPokemon.pokedexId]));
+    setPokedexSeen(newSeen);
+    setPokedexCaught(newCaught);
 
-      setEvolvingPokemonIndex(null);
-      setCurrentView('main');
+    const nextView = evolvingTarget.returnView;
+    setEvolvingTarget(null);
+    setCurrentView(nextView);
+
+    if (userCloudProfile) {
+      const updatedProfile: UserCloudData = {
+        ...userCloudProfile,
+        team: updatedTeam,
+        pcBox: updatedBox,
+        pokedexSeen: newSeen,
+        pokedexCaught: newCaught,
+        pokedexCount: newCaught.length,
+      };
+      setUserCloudProfile(updatedProfile);
+      syncUserToCloud(updatedProfile);
+    }
+
+    const timestamp = new Date().toISOString();
+    const saveData: UserSaveData = {
+      party: updatedTeam,
+      pcBox: updatedBox,
+      pokedollars,
+      inventory: userInventory,
+      battlesWon,
+      pokemonCaught,
+      pokedexSeen: newSeen,
+      pokedexCaught: newCaught,
+      battlePassVersion,
+      battlePassXp,
+      claimedBattlePassTiers,
+      pendingBattlePassEncounters,
+      missionProgress,
+      raidCooldownUntil,
+      lockedRaidRoll,
+      lastSavedAt: timestamp,
+    };
+    localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
+    setLastSavedAt(timestamp);
+  };
+
+  const handleCancelEvolution = () => {
+    if (evolvingTarget) {
+      const updatedTeam = [...playerTeam];
+      const updatedBox = [...pcBox];
+
+      if (evolvingTarget.source === 'team' && updatedTeam[evolvingTarget.index]) {
+        const p = updatedTeam[evolvingTarget.index];
+        updatedTeam[evolvingTarget.index] = {
+          ...p,
+          evolutionDeclinedTargetId: p.evolution?.targetId,
+        };
+        setPlayerTeam(updatedTeam);
+      } else if (evolvingTarget.source === 'box' && updatedBox[evolvingTarget.index]) {
+        const p = updatedBox[evolvingTarget.index];
+        updatedBox[evolvingTarget.index] = {
+          ...p,
+          evolutionDeclinedTargetId: p.evolution?.targetId,
+        };
+        setPcBox(updatedBox);
+      }
+
+      if (userCloudProfile) {
+        const updatedProfile: UserCloudData = {
+          ...userCloudProfile,
+          team: updatedTeam,
+          pcBox: updatedBox,
+        };
+        setUserCloudProfile(updatedProfile);
+        syncUserToCloud(updatedProfile);
+      }
 
       const timestamp = new Date().toISOString();
       const saveData: UserSaveData = {
         party: updatedTeam,
-        pcBox,
+        pcBox: updatedBox,
         pokedollars,
         inventory: userInventory,
         battlesWon,
         pokemonCaught,
-        pokedexSeen: newSeen,
-        pokedexCaught: newCaught,
+        pokedexSeen,
+        pokedexCaught,
         battlePassVersion,
         battlePassXp,
         claimedBattlePassTiers,
@@ -1075,11 +1155,14 @@ export default function App() {
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
       setLastSavedAt(timestamp);
-    }
-  };
 
-  const handleCancelEvolution = () => {
-    setEvolvingPokemonIndex(null);
+      const nextView = evolvingTarget.returnView;
+      setEvolvingTarget(null);
+      setCurrentView(nextView);
+      return;
+    }
+
+    setEvolvingTarget(null);
     setCurrentView('main');
   };
 
@@ -1369,6 +1452,9 @@ export default function App() {
             }
             handleSaveGame();
           }}
+          onManualEvolve={(source, index) => {
+            setEvolvingTarget({ source, index, returnView: 'team' });
+          }}
           onBack={() => setCurrentView('main')}
         />
       )}
@@ -1393,13 +1479,18 @@ export default function App() {
       )}
 
       {/* Evolution Modal Overlay */}
-      {evolvingPokemonIndex !== null && playerTeam[evolvingPokemonIndex] && (
-        <EvolutionModal
-          pokemon={playerTeam[evolvingPokemonIndex]}
-          onCompleteEvolution={handleCompleteEvolution}
-          onCancelEvolution={handleCancelEvolution}
-        />
-      )}
+      {evolvingTarget &&
+        (evolvingTarget.source === 'team' ? playerTeam[evolvingTarget.index] : pcBox[evolvingTarget.index]) && (
+          <EvolutionModal
+            pokemon={
+              evolvingTarget.source === 'team'
+                ? playerTeam[evolvingTarget.index]
+                : pcBox[evolvingTarget.index]
+            }
+            onCompleteEvolution={handleCompleteEvolution}
+            onCancelEvolution={handleCancelEvolution}
+          />
+        )}
 
       {/* Floating Incense Timer Notification (Always visible when active) */}
       <IncenseNotification

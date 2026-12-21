@@ -235,17 +235,53 @@ export async function fetchPokemonData(nameOrId: string | number): Promise<Pokem
       }
     }
 
-    // Check level-up moves
+    // Check level-up moves from the latest canonical game version group available
+    const VERSION_GROUP_PRIORITY = [
+      'scarlet-violet',
+      'sword-shield',
+      'brilliant-diamond-and-shining-pearl',
+      'ultra-sun-ultra-moon',
+      'sun-moon',
+      'omega-ruby-alpha-sapphire',
+      'x-y',
+      'black-2-white-2',
+      'black-white',
+      'heartgold-soulsilver',
+      'platinum',
+      'diamond-pearl',
+      'emerald',
+      'firered-leafgreen',
+    ];
+
+    const availableVersionGroups = new Set<string>();
+    data.moves.forEach((m: any) => {
+      m.version_group_details.forEach((v: any) => {
+        if (v.move_learn_method?.name === 'level-up' && v.version_group?.name) {
+          availableVersionGroups.add(v.version_group.name);
+        }
+      });
+    });
+
+    const chosenVersionGroup = VERSION_GROUP_PRIORITY.find((vg) => availableVersionGroups.has(vg)) || null;
+
     const levelUpMoves: Array<{ level: number; moveId: string }> = [];
     data.moves.forEach((m: any) => {
-      const levelDetail = m.version_group_details.find(
-        (v: any) => v.move_learn_method.name === 'level-up'
-      );
+      const levelDetail = chosenVersionGroup
+        ? m.version_group_details.find(
+            (v: any) =>
+              v.move_learn_method.name === 'level-up' &&
+              v.version_group?.name === chosenVersionGroup
+          )
+        : m.version_group_details.find((v: any) => v.move_learn_method.name === 'level-up');
+
       if (levelDetail) {
         const moveName = m.move.name;
         const normalizedName = moveName.replace(/-/g, '_');
-        const mappedId = MOVE_MAPPING[moveName] || (MOVES_DATABASE[normalizedName] ? normalizedName : null);
-        if (mappedId && !levelUpMoves.some((lm) => lm.moveId === mappedId && lm.level === levelDetail.level_learned_at)) {
+        const mappedId = MOVE_MAPPING[moveName] || normalizedName;
+        if (
+          mappedId &&
+          !levelUpMoves.some((lm) => lm.moveId === mappedId && lm.level === levelDetail.level_learned_at)
+        ) {
           levelUpMoves.push({
             level: levelDetail.level_learned_at,
             moveId: mappedId,
@@ -379,4 +415,191 @@ export function getAllBundledStarters(): PokemonBaseData[] {
   return Object.values(STARTERS_AND_POKEMON_DATABASE).filter(
     (p) => p.isStage1Basic && !p.isRestricted
   );
+}
+
+const canonicalLearnsetCache: Record<number, Array<{ level: number; moveId: string }>> = {};
+
+const LEARNSET_VERSION_PRIORITY = [
+  'scarlet-violet',
+  'sword-shield',
+  'brilliant-diamond-and-shining-pearl',
+  'ultra-sun-ultra-moon',
+  'sun-moon',
+  'omega-ruby-alpha-sapphire',
+  'x-y',
+  'black-2-white-2',
+  'black-white',
+  'heartgold-soulsilver',
+  'platinum',
+  'diamond-pearl',
+  'emerald',
+  'firered-leafgreen',
+];
+
+const CACHED_MOVES_STORAGE_KEY = 'cached_official_moves_v1';
+
+// Hydrate any previously fetched official PokéAPI moves from localStorage
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    const raw = window.localStorage.getItem(CACHED_MOVES_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        for (const [k, v] of Object.entries(parsed)) {
+          if (!MOVES_DATABASE[k] && v && typeof v === 'object') {
+            MOVES_DATABASE[k] = v as any;
+          }
+        }
+      }
+    }
+  }
+} catch {
+  // ignore localStorage errors
+}
+
+const persistCachedMove = (moveId: string, moveObj: any) => {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const raw = window.localStorage.getItem(CACHED_MOVES_STORAGE_KEY);
+    const current = raw ? JSON.parse(raw) : {};
+    current[moveId] = moveObj;
+    window.localStorage.setItem(CACHED_MOVES_STORAGE_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage quota errors
+  }
+};
+
+/**
+ * Fetches and caches real official move stats from PokéAPI into MOVES_DATABASE
+ * so any level-up move works faithfully in battle (type, power, category, accuracy, PP).
+ */
+export async function ensureMoveDetailsCached(moveId: string): Promise<void> {
+  if (!moveId || MOVES_DATABASE[moveId]) return;
+  const apiSlug = moveId.replace(/_/g, '-');
+  try {
+    const res = await fetch(`https://pokeapi.co/api/v2/move/${apiSlug}`);
+    if (!res.ok) return;
+    const data = await res.json();
+
+    const enName =
+      data.names?.find((n: any) => n.language?.name === 'en')?.name ||
+      apiSlug
+        .split('-')
+        .map((s: string) => s.charAt(0).toUpperCase() + s.slice(1))
+        .join(' ');
+    const moveType = (data.type?.name || 'normal') as PokemonType;
+    const dmgClass = data.damage_class?.name;
+    const category: 'physical' | 'special' | 'status' =
+      dmgClass === 'special' ? 'special' : dmgClass === 'status' ? 'status' : 'physical';
+    const power = typeof data.power === 'number' ? data.power : 0;
+    const accuracy = typeof data.accuracy === 'number' ? data.accuracy : 101;
+    const pp = typeof data.pp === 'number' && data.pp > 0 ? data.pp : 15;
+    const priority = typeof data.priority === 'number' ? data.priority : 0;
+
+    const moveObj = {
+      id: moveId,
+      name: enName,
+      type: moveType,
+      category,
+      power,
+      accuracy,
+      pp,
+      maxPp: pp,
+      priority,
+      description: `Golpe oficial do tipo ${moveType.toUpperCase()} (${category}).`,
+    };
+    MOVES_DATABASE[moveId] = moveObj;
+    persistCachedMove(moveId, moveObj);
+  } catch {
+    // Graceful offline fallback handled by getMove(moveId)
+  }
+}
+
+/**
+ * Returns the canonical level-up learnset for a species (fetches from PokéAPI once and caches).
+ */
+export async function getCanonicalLevelUpLearnset(
+  pokedexId: number
+): Promise<Array<{ level: number; moveId: string }>> {
+  if (canonicalLearnsetCache[pokedexId]) {
+    return canonicalLearnsetCache[pokedexId];
+  }
+
+  try {
+    const res = await fetch(`https://pokeapi.co/api/v2/pokemon/${pokedexId}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+
+    const availableVGs = new Set<string>();
+    data.moves.forEach((m: any) => {
+      m.version_group_details.forEach((v: any) => {
+        if (v.move_learn_method?.name === 'level-up' && v.version_group?.name) {
+          availableVGs.add(v.version_group.name);
+        }
+      });
+    });
+
+    const chosenVG = LEARNSET_VERSION_PRIORITY.find((vg) => availableVGs.has(vg)) || null;
+    const learnset: Array<{ level: number; moveId: string }> = [];
+
+    data.moves.forEach((m: any) => {
+      const detail = chosenVG
+        ? m.version_group_details.find(
+            (v: any) =>
+              v.move_learn_method?.name === 'level-up' &&
+              v.version_group?.name === chosenVG
+          )
+        : m.version_group_details.find((v: any) => v.move_learn_method?.name === 'level-up');
+      if (detail) {
+        const moveName = m.move.name;
+        const normalized = MOVE_MAPPING[moveName] || moveName.replace(/-/g, '_');
+        if (
+          normalized &&
+          !learnset.some((lm) => lm.moveId === normalized && lm.level === detail.level_learned_at)
+        ) {
+          learnset.push({ level: detail.level_learned_at, moveId: normalized });
+        }
+      }
+    });
+
+    learnset.sort((a, b) => a.level - b.level);
+    if (learnset.length > 0) {
+      canonicalLearnsetCache[pokedexId] = learnset;
+      return learnset;
+    }
+  } catch {
+    // Fall back to local cache if offline
+  }
+
+  const fallback =
+    pokemonCache[pokedexId]?.levelUpMoves ||
+    STARTERS_AND_POKEMON_DATABASE[pokedexId]?.levelUpMoves ||
+    [];
+  canonicalLearnsetCache[pokedexId] = fallback;
+  return fallback;
+}
+
+/**
+ * Returns all canonical moves learned strictly between (fromLevel, toLevel]
+ * and ensures their official metadata is cached in MOVES_DATABASE.
+ */
+export async function getLevelUpMovesForRange(
+  pokedexId: number,
+  fromLevel: number,
+  toLevel: number,
+  includeEvolutionMove = false
+): Promise<Array<{ level: number; moveId: string }>> {
+  const learnset = await getCanonicalLevelUpLearnset(pokedexId);
+  const learned = learnset.filter(
+    (m) => (m.level > fromLevel && m.level <= toLevel) || (includeEvolutionMove && m.level === 0)
+  );
+  // Deduplicate keeping order
+  const unique: Array<{ level: number; moveId: string }> = [];
+  for (const m of learned) {
+    if (!unique.some((u) => u.moveId === m.moveId)) {
+      unique.push(m);
+    }
+  }
+  await Promise.all(unique.map((m) => ensureMoveDetailsCached(m.moveId)));
+  return unique;
 }

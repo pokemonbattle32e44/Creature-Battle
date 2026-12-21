@@ -701,14 +701,14 @@ export const RaidView: React.FC<RaidViewProps> = ({
       const newLogs: string[] = [...roomSnapshot.logs.slice(-18)];
 
       newLogs.push(`— Turno ${roomSnapshot.turn}: Ação dos Treinadores —`);
-      // Lock controls and announce player turn phase
+      // Lock controls across all clients immediately and announce player turn phase
       await updateRaidRoom(roomSnapshot.id, {
         phase: 'boss_turn',
         logs: newLogs.slice(-24),
       });
-      await waitMs(700);
+      await waitMs(420);
 
-      // 1. Apply each player action one-by-one with clear pacing
+      // 1. Apply each player action one-by-one with snappy, readable pacing
       for (const uid of roomSnapshot.participantOrder) {
         const p = participants[uid];
         if (!p || p.defeated) continue;
@@ -718,18 +718,20 @@ export const RaidView: React.FC<RaidViewProps> = ({
         if (action.usedMega) {
           newLogs.push(`⚡ ${p.nickname} Mega Evoluiu ${p.team[p.activeIndex]?.displayName}!`);
           await updateRaidRoom(roomSnapshot.id, {
+            phase: 'boss_turn',
             participants,
             logs: newLogs.slice(-24),
           });
-          await waitMs(900);
+          await waitMs(520);
         } else if (action.usedDynamax) {
           const dpk = p.team[p.activeIndex];
           newLogs.push(`☁️🔴 ${p.nickname} ativou ${dpk?.isGigantamax ? 'GIGANTAMAX' : 'DYNAMAX'} em ${dpk?.displayName}! (HP dobrado por 3 turnos)`);
           await updateRaidRoom(roomSnapshot.id, {
+            phase: 'boss_turn',
             participants,
             logs: newLogs.slice(-24),
           });
-          await waitMs(900);
+          await waitMs(520);
         }
 
         if (action.type === 'switch' && typeof action.switchIndex === 'number') {
@@ -744,10 +746,11 @@ export const RaidView: React.FC<RaidViewProps> = ({
           }
           p.pendingAction = null;
           await updateRaidRoom(roomSnapshot.id, {
+            phase: 'boss_turn',
             participants,
             logs: newLogs.slice(-24),
           });
-          await waitMs(950);
+          await waitMs(550);
           continue;
         }
 
@@ -812,12 +815,13 @@ export const RaidView: React.FC<RaidViewProps> = ({
 
         p.pendingAction = null;
         await updateRaidRoom(roomSnapshot.id, {
+          phase: 'boss_turn',
           bossCurrentHp,
           boss: { ...boss, currentHp: bossCurrentHp },
           participants,
           logs: newLogs.slice(-24),
         });
-        await waitMs(1150);
+        await waitMs(650);
 
         if (bossCurrentHp <= 0) break;
       }
@@ -828,12 +832,13 @@ export const RaidView: React.FC<RaidViewProps> = ({
         soundEngine.playFaint();
         newLogs.push(`🏆 ${boss.displayName} FOI DERROTADO pelo grupo!`);
         await updateRaidRoom(roomSnapshot.id, {
+          phase: 'boss_turn',
           bossCurrentHp: 0,
           boss: { ...boss, currentHp: 0 },
           participants,
           logs: newLogs.slice(-24),
         });
-        await waitMs(1250);
+        await waitMs(750);
 
         soundEngine.playVictory();
         newLogs.push(`🎯 Fase de Captura: joguem Poké Bolas à vontade — sem limite e ele não revida!`);
@@ -870,9 +875,10 @@ export const RaidView: React.FC<RaidViewProps> = ({
         const useAoe = aliveUids.length > 1 && Math.random() < 0.45;
         newLogs.push(`— Turno do Chefe: ${boss.displayName} prepara ${chosenMove.name}! —`);
         await updateRaidRoom(roomSnapshot.id, {
+          phase: 'boss_turn',
           logs: newLogs.slice(-24),
         });
-        await waitMs(1150);
+        await waitMs(650);
 
         if (useAoe) {
           let totalSharedDmg = 0;
@@ -932,13 +938,14 @@ export const RaidView: React.FC<RaidViewProps> = ({
 
         // Push boss damage first so fainted Pokémon remain visibly at 0 HP and play fall animation!
         await updateRaidRoom(roomSnapshot.id, {
+          phase: 'boss_turn',
           bossCurrentHp,
           boss: { ...boss, currentHp: bossCurrentHp },
           participants,
           logs: newLogs.slice(-24),
           lastBossAction,
         });
-        await waitMs(pendingReplacements.length > 0 ? 1500 : 1150);
+        await waitMs(pendingReplacements.length > 0 ? 850 : 650);
 
         // Now announce faints and send in replacement Pokémon
         if (pendingReplacements.length > 0) {
@@ -958,10 +965,11 @@ export const RaidView: React.FC<RaidViewProps> = ({
             }
           }
           await updateRaidRoom(roomSnapshot.id, {
+            phase: 'boss_turn',
             participants,
             logs: newLogs.slice(-24),
           });
-          await waitMs(1100);
+          await waitMs(650);
         }
       }
 
@@ -2000,6 +2008,13 @@ export const RaidView: React.FC<RaidViewProps> = ({
                 {myParticipant.defeated ? (
                   <div className="text-center text-xs text-rose-300 font-bold py-3">
                     Todos os seus Pokémon desmaiaram! Torça pelo seu grupo derrotar o chefe para garantir sua recompensa e captura!
+                  </div>
+                ) : raidRoom.phase !== 'players_turn' ? (
+                  <div className="flex items-center justify-center gap-2 py-4 px-3">
+                    <RefreshCw className="w-4 h-4 animate-spin text-fuchsia-400" />
+                    <span className="text-xs sm:text-sm font-black text-fuchsia-200">
+                      Executando turno... Acompanhe os ataques!
+                    </span>
                   </div>
                 ) : myParticipant.pendingAction ? (
                   <div className="flex items-center justify-between gap-3 py-2 px-2">

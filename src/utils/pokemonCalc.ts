@@ -432,6 +432,7 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
           isParadox: !!pkmn.isParadox,
         }),
     evolution: pkmn.evolution || baseData?.evolution,
+    evolutionDeclinedTargetId: typeof pkmn.evolutionDeclinedTargetId === 'number' ? pkmn.evolutionDeclinedTargetId : undefined,
     nature,
     ivs,
     evs,
