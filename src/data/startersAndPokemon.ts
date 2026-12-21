@@ -1,4 +1,5 @@
 import { PokemonBaseData } from '../types/pokemon';
+import { getModern3dSpriteUrl } from './modern3dSpriteIndex';
 
 export function getPokemonSpriteStyle(pkmn?: { pokedexId?: number; id?: number; name?: string; isShiny?: boolean }) {
   if (!pkmn) return {};
@@ -11,11 +12,13 @@ export function getPokemonSpriteStyle(pkmn?: { pokedexId?: number; id?: number; 
 // High quality sprite builder helpers using official PokeAPI / Showdown CDN
 export function getSpriteUrls(id: number, _name: string, isShiny: boolean = false) {
   const shinyPath = isShiny ? 'shiny/' : '';
+  const modernFront = getModern3dSpriteUrl(id, { back: false, shiny: isShiny });
+  const modernBack = getModern3dSpriteUrl(id, { back: true, shiny: isShiny });
   return {
     front: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shinyPath}${id}.png`,
     back: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/${shinyPath}${id}.png`,
-    animatedFront: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${shinyPath}${id}.gif`,
-    animatedBack: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${shinyPath}${id}.gif`,
+    animatedFront: modernFront || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/${shinyPath}${id}.gif`,
+    animatedBack: modernBack || `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/back/${shinyPath}${id}.gif`,
     artwork: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${shinyPath}${id}.png`,
   };
 }

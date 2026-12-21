@@ -32,7 +32,8 @@ import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import { getBiomeConfig, BIOMES, BIOME_ROTATION_ORDER, getNextBiome } from '../data/environments';
-import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 
 interface MainMenuProps {
   leadPokemon: PokemonInstance;
@@ -317,6 +318,9 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   : 'w-48 h-48 sm:w-56 sm:h-56'
               } object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300`}
             />
+            {shouldShowSurfboardOverlay(leadPokemon, spriteStyle) && (
+              <SurfboardUnderlay className="w-40 sm:w-48 h-10 sm:h-12 absolute bottom-0 sm:bottom-1 z-[5]" />
+            )}
           </div>
 
           {/* Bars (HP & Experience) */}

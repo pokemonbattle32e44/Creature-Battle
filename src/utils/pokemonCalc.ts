@@ -495,6 +495,7 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     dynamaxTurnsLeft: pkmn.dynamaxTurnsLeft,
     originalHpBeforeDynamax: pkmn.originalHpBeforeDynamax,
     heldItem: pkmn.heldItem,
+    ...(pkmn.isSurfingPikachu ? { isSurfingPikachu: true } : {}),
     ...(isMimikyu ? { disguiseBroken: false } : typeof pkmn.disguiseBroken === 'boolean' ? { disguiseBroken: pkmn.disguiseBroken } : {}),
   };
 }

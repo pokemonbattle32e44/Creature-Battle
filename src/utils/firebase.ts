@@ -815,7 +815,7 @@ export async function maybeRunAutoFirestoreCleanup(): Promise<CleanupSummary | n
   }
 }
 
-export const DEFAULT_BATTLE_PASS_VERSION = 'sableye_s1_v2';
+export const DEFAULT_BATTLE_PASS_VERSION = 'pikachu_s1_v1';
 
 export async function fetchBattlePassVersion(): Promise<string> {
   try {
@@ -823,7 +823,7 @@ export async function fetchBattlePassVersion(): Promise<string> {
     const snap = await getDoc(ref);
     if (snap.exists()) {
       const v = snap.data()?.version;
-      if (typeof v === 'string' && v.trim()) return v;
+      if (typeof v === 'string' && v.startsWith('pikachu_s1_')) return v;
     }
   } catch {
     // fallback to hardcoded default
@@ -832,7 +832,7 @@ export async function fetchBattlePassVersion(): Promise<string> {
 }
 
 export async function resetAllBattlePasses(): Promise<{ resetCount: number; version: string }> {
-  const newVersion = `sableye_s1_${Date.now()}`;
+  const newVersion = `pikachu_s1_${Date.now()}`;
 
   // 1. Bump global version doc so even offline or future-returning players reset automatically
   await setDoc(

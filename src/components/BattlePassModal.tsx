@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   Trophy,
-  Gem,
+  Zap,
   Sparkles,
   Gift,
   CheckCircle2,
@@ -10,19 +10,25 @@ import {
   Coins,
   Swords,
   ChevronRight,
-  Flame,
+  Waves,
 } from 'lucide-react';
 import { PokemonInstance } from '../types/pokemon';
 import { ITEMS_DATABASE } from '../data/itemsData';
-import { MEGA_EVOLUTIONS } from '../data/megaEvolutions';
 import { soundEngine } from '../utils/soundEngine';
-import { createPokemonInstance, applyMegaEvolution } from '../utils/pokemonCalc';
+import { createPokemonInstance } from '../utils/pokemonCalc';
 import { fetchPokemonData } from '../utils/apiFetcher';
+import {
+  useSpriteStyle,
+  getPokemonDisplaySprite,
+  getPokemonFallbackSprite,
+  shouldShowSurfboardOverlay,
+  SURFING_PIKACHU_PIXEL_FRONT,
+  SURFING_PIKACHU_PIXEL_BACK,
+} from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 import confetti from 'canvas-confetti';
 
-const SABLEYE_ID = 302;
-const SABLEYE_SPRITE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/302.png';
-const MEGA_SABLEYE_SPRITE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/10066.gif';
+const PIKACHU_ID = 25;
 
 export interface BattlePassTier {
   tier: number;
@@ -33,9 +39,7 @@ export interface BattlePassTier {
   encounterLevel?: number;
   encounterShinyChance?: number;
   encounterTitle?: string;
-  encounterHeldItem?: string;
-  isMegaEncounter?: boolean;
-  grantKeyStoneIfMissing?: boolean;
+  isSurfingPikachu?: boolean;
   items?: Record<string, number>;
   money?: number;
   badge?: string;
@@ -48,181 +52,180 @@ export const BATTLE_PASS_TIERS: BattlePassTier[] = [
   {
     tier: 1,
     requiredXp: 200,
-    title: 'Bolsinha do Explorador',
+    title: 'Pacotinho do Ketchup',
     isEncounterTier: false,
-    items: { poke_ball: 3, potion: 2 },
-    money: 250,
+    items: { poke_ball: 2, potion: 1 },
+    money: 120,
   },
   {
     tier: 2,
     requiredXp: 450,
-    title: 'Primeiros Suprimentos',
+    title: 'Troco do Lanche',
     isEncounterTier: false,
-    items: { potion: 3 },
-    money: 300,
+    items: { antidote: 1, poke_ball: 1 },
+    money: 150,
   },
   {
     tier: 3,
     requiredXp: 750,
-    title: 'Bolas de Caverna',
+    title: 'Bola de Repouso',
     isEncounterTier: false,
-    items: { great_ball: 2, antidote: 1 },
-    money: 350,
+    items: { awakening: 1, poke_ball: 2 },
+    money: 180,
   },
   {
     tier: 4,
     requiredXp: 1100,
-    title: 'Encontro com Sableye',
+    title: 'Encontro com Pikachu Curioso',
     isEncounterTier: true,
-    encounterSpeciesId: SABLEYE_ID,
-    encounterLevel: 15,
+    encounterSpeciesId: PIKACHU_ID,
+    encounterLevel: 10,
     encounterShinyChance: 0.005,
-    encounterTitle: 'Sableye das Sombras',
+    encounterTitle: 'Pikachu',
     items: { poke_ball: 2 },
   },
   {
     tier: 5,
     requiredXp: 1500,
-    title: 'Kit de Recuperação',
+    title: 'Choque de Cafezinho',
     isEncounterTier: false,
-    items: { super_potion: 2, revive: 1 },
-    money: 500,
+    items: { paralyze_heal: 2, potion: 2 },
+    money: 220,
   },
   {
     tier: 6,
     requiredXp: 1950,
-    title: 'Reserva de Grandes Bolas',
+    title: 'Kit Contra Queimadura Solar',
     isEncounterTier: false,
-    items: { great_ball: 3 },
-    money: 450,
+    items: { burn_heal: 2, repel: 1 },
+    money: 250,
   },
   {
     tier: 7,
     requiredXp: 2450,
-    title: 'Doce da Mina',
+    title: 'Mochila de Praia Furada',
     isEncounterTier: false,
-    items: { rare_candy: 1, full_heal: 2 },
-    money: 500,
+    items: { great_ball: 2, ice_heal: 1 },
+    money: 280,
   },
   {
     tier: 8,
     requiredXp: 3000,
-    title: 'Encontro com Sableye Sombrio',
+    title: 'Encontro com Pikachu Elétrico',
     isEncounterTier: true,
-    encounterSpeciesId: SABLEYE_ID,
-    encounterLevel: 28,
+    encounterSpeciesId: PIKACHU_ID,
+    encounterLevel: 22,
     encounterShinyChance: 0.008,
-    encounterTitle: 'Sableye Sombrio',
+    encounterTitle: 'Pikachu',
     items: { great_ball: 2 },
   },
   {
     tier: 9,
     requiredXp: 3600,
-    title: 'Suprimentos Subterrâneos',
+    title: 'Frutinha Esquecida na Areia',
     isEncounterTier: false,
-    items: { ultra_ball: 2, super_potion: 2 },
-    money: 600,
+    items: { sitrus_berry: 1, super_potion: 1 },
+    money: 350,
   },
   {
     tier: 10,
     requiredXp: 4250,
-    title: 'Marco das Gemas',
+    title: 'Marco da Bochecha Vermelha',
     isEncounterTier: false,
-    items: { ultra_ball: 3, sitrus_berry: 1 },
-    money: 1000,
-    badge: '💎 Marco Nível 10',
+    items: { great_ball: 3, full_heal: 1 },
+    money: 500,
+    badge: '⚡ Marco Nível 10',
   },
   {
     tier: 11,
     requiredXp: 4950,
-    title: 'Bolsa de Cura',
+    title: 'Baldinho de Moedas',
     isEncounterTier: false,
-    items: { hyper_potion: 2, revive: 1 },
-    money: 700,
+    items: { repel: 2, revive: 1 },
+    money: 420,
   },
   {
     tier: 12,
     requiredXp: 5700,
-    title: 'Encontro com Sableye das Cavernas',
+    title: 'Encontro com Pikachu da Orla',
     isEncounterTier: true,
-    encounterSpeciesId: SABLEYE_ID,
-    encounterLevel: 40,
+    encounterSpeciesId: PIKACHU_ID,
+    encounterLevel: 35,
     encounterShinyChance: 0.01,
-    encounterTitle: 'Sableye das Cavernas',
-    items: { ultra_ball: 2 },
+    encounterTitle: 'Pikachu',
+    items: { ultra_ball: 1 },
   },
   {
     tier: 13,
     requiredXp: 6500,
-    title: 'Energia de Cristal',
+    title: 'Doce Derrubado no Mar',
     isEncounterTier: false,
-    items: { rare_candy: 1, ether: 2 },
-    money: 800,
+    items: { rare_candy: 1, ether: 1 },
+    money: 450,
   },
   {
     tier: 14,
     requiredXp: 7350,
-    title: 'Preparação Espectral',
+    title: 'Brisa da Piscina',
     isEncounterTier: false,
-    items: { ultra_ball: 3, hyper_potion: 1 },
-    money: 900,
+    items: { ultra_ball: 2, hyper_potion: 1 },
+    money: 550,
   },
   {
     tier: 15,
     requiredXp: 8250,
-    title: 'Aroma Fantasma',
+    title: 'Aroma de Choque Marinho',
     isEncounterTier: false,
-    items: { incense_ghost: 1, sitrus_berry: 1 },
-    money: 1200,
+    items: { incense_electric: 1, sitrus_berry: 1 },
+    money: 700,
   },
   {
     tier: 16,
     requiredXp: 9200,
-    title: 'Encontro com Sableye Reluzente',
+    title: 'Encontro com Pikachu Faiscante',
     isEncounterTier: true,
-    encounterSpeciesId: SABLEYE_ID,
-    encounterLevel: 55,
+    encounterSpeciesId: PIKACHU_ID,
+    encounterLevel: 48,
     encounterShinyChance: 0.015,
-    encounterTitle: 'Sableye Reluzente',
-    items: { ultra_ball: 3 },
+    encounterTitle: 'Pikachu',
+    items: { ultra_ball: 2 },
   },
   {
     tier: 17,
     requiredXp: 10200,
-    title: 'Poções das Profundezas',
+    title: 'Protetor Solar Extra',
     isEncounterTier: false,
-    items: { max_potion: 2, max_revive: 1 },
-    money: 1200,
+    items: { max_potion: 1, incense_water: 1 },
+    money: 777,
   },
   {
     tier: 18,
     requiredXp: 11250,
-    title: 'Aroma Sombrio',
+    title: 'Toalha Encharcada',
     isEncounterTier: false,
-    items: { rare_candy: 2, incense_dark: 1 },
-    money: 1500,
+    items: { rare_candy: 1, max_revive: 1 },
+    money: 900,
   },
   {
     tier: 19,
     requiredXp: 12350,
-    title: 'Véspera do Rubi',
+    title: 'Véspera da Onda Gigante',
     isEncounterTier: false,
-    items: { ultra_ball: 4, elixir: 1 },
-    money: 2000,
+    items: { ultra_ball: 3, elixir: 1 },
+    money: 1200,
   },
   {
     tier: 20,
     requiredXp: 13500,
-    title: '👑 FINAL: Mega Sableye',
+    title: '🏄 FINAL: Pikachu Surfista',
     isEncounterTier: true,
-    encounterSpeciesId: SABLEYE_ID,
-    encounterLevel: 70,
+    encounterSpeciesId: PIKACHU_ID,
+    encounterLevel: 60,
     encounterShinyChance: 0.02,
-    encounterTitle: 'Mega Sableye',
-    encounterHeldItem: 'sablenite',
-    isMegaEncounter: true,
-    money: 3500,
-    badge: '👑 Temporada 1',
+    encounterTitle: 'Pikachu Surfista',
+    isSurfingPikachu: true,
+    money: 2500,
+    badge: '🌊 Temporada 1',
   },
 ];
 
@@ -249,12 +252,12 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
   currentXp = 0,
   claimedTiers = [],
   pendingEncounters = [],
-  hasKeyStone = false,
   onClaimTier,
   onLaunchEncounter,
   onStartSpecialEncounter,
   onClose,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [activeTab, setActiveTab] = useState<'rewards' | 'encounters'>('rewards');
   const [encounterBanner, setEncounterBanner] = useState<string | null>(null);
   const [claimingTier, setClaimingTier] = useState<number | null>(null);
@@ -287,39 +290,51 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
     ? Math.min(100, Math.max(0, Math.round(((currentXp - prevXp) / (nextXp - prevXp)) * 100)))
     : 100;
 
+  const normalPikachuPreviewCarrier = { pokedexId: PIKACHU_ID, isShiny: false, isSurfingPikachu: false, sprites: {} };
+  const surfingPikachuPreviewCarrier = { pokedexId: PIKACHU_ID, isShiny: false, isSurfingPikachu: true, sprites: {} };
+
   const handleClaim = async (tier: BattlePassTier) => {
     if (claimingTier !== null) return;
     setClaimingTier(tier.tier);
     try {
       soundEngine.playLevelUp();
       confetti({
-        particleCount: tier.isMegaEncounter ? 90 : 45,
-        spread: tier.isMegaEncounter ? 80 : 55,
+        particleCount: tier.isSurfingPikachu ? 95 : 45,
+        spread: tier.isSurfingPikachu ? 85 : 55,
         origin: { y: 0.6 },
-        colors: tier.isMegaEncounter ? ['#c084fc', '#f43f5e', '#fbbf24'] : ['#a855f7', '#e879f9', '#fb7185'],
+        colors: tier.isSurfingPikachu ? ['#facc15', '#38bdf8', '#22d3ee', '#fef08a'] : ['#facc15', '#f59e0b', '#38bdf8'],
       });
 
       let encounterInstance: PokemonInstance | undefined;
 
       if (tier.isEncounterTier) {
-        const speciesId = tier.encounterSpeciesId || SABLEYE_ID;
+        const speciesId = tier.encounterSpeciesId || PIKACHU_ID;
         const baseData = await fetchPokemonData(speciesId);
         if (baseData) {
           const isShiny = Math.random() < (tier.encounterShinyChance ?? 0.005);
-          encounterInstance = createPokemonInstance(baseData, tier.encounterLevel || 20, isShiny);
-          if (tier.encounterHeldItem) {
-            encounterInstance.heldItem = tier.encounterHeldItem;
-          }
+          encounterInstance = createPokemonInstance(baseData, tier.encounterLevel || 15, isShiny);
 
-          if (tier.isMegaEncounter && MEGA_EVOLUTIONS['sableye-mega']) {
-            encounterInstance = applyMegaEvolution(encounterInstance, MEGA_EVOLUTIONS['sableye-mega']);
-            encounterInstance.displayName = isShiny ? 'Mega Sableye Shiny' : 'Mega Sableye';
-            encounterInstance.uncatchable = true;
-            encounterInstance.dropItemOnDefeat = 'sablenite';
-            encounterInstance.grantKeyStoneOnDefeat = true;
-            encounterInstance.megaTurnsLeft = 5;
+          if (tier.isSurfingPikachu) {
+            encounterInstance.isSurfingPikachu = true;
+            encounterInstance.displayName = isShiny ? 'Pikachu Surfista Shiny' : 'Pikachu Surfista';
+            encounterInstance.sprites = {
+              ...encounterInstance.sprites,
+              front: SURFING_PIKACHU_PIXEL_FRONT,
+              back: SURFING_PIKACHU_PIXEL_BACK,
+            };
+
+            // Guarantee Surfing Pikachu knows Surf!
+            const alreadyKnowsSurf = encounterInstance.moves.some((m) => m.moveId === 'surf');
+            if (!alreadyKnowsSurf) {
+              const surfMove = { moveId: 'surf', pp: 15, maxPp: 15 };
+              if (encounterInstance.moves.length >= 4) {
+                encounterInstance.moves = [...encounterInstance.moves.slice(0, 3), surfMove];
+              } else {
+                encounterInstance.moves = [...encounterInstance.moves, surfMove];
+              }
+            }
           } else {
-            encounterInstance.displayName = tier.encounterTitle || (isShiny ? 'Sableye Shiny' : 'Sableye');
+            encounterInstance.displayName = isShiny ? 'Pikachu Shiny' : (tier.encounterTitle || 'Pikachu');
           }
 
           if (isShiny) {
@@ -332,7 +347,6 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
         items: tier.items,
         money: tier.money,
         encounterInstance,
-        grantKeyStoneIfMissing: tier.grantKeyStoneIfMissing,
       });
 
       if (encounterInstance) {
@@ -346,28 +360,28 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-slate-950/90 backdrop-blur-md z-50 flex items-center justify-center p-2.5 sm:p-5 overflow-hidden overscroll-none">
-      <div className="bg-slate-900 border border-purple-500/35 rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[92vh] overflow-hidden text-slate-100 relative">
-        {/* Background crystal ambient glows */}
-        <div className="absolute -top-12 -right-12 w-96 h-96 bg-purple-600/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-16 -left-16 w-72 h-72 bg-rose-600/10 rounded-full blur-3xl pointer-events-none" />
+      <div className="bg-slate-900 border border-amber-400/40 rounded-3xl max-w-4xl w-full p-4 sm:p-6 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[92vh] overflow-hidden text-slate-100 relative">
+        {/* Ambient golden & ocean glows */}
+        <div className="absolute -top-12 -right-12 w-96 h-96 bg-amber-400/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-16 -left-16 w-72 h-72 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
 
         {/* Header */}
         <div className="flex items-center justify-between pb-4 border-b border-slate-800 relative">
           <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-purple-500 via-fuchsia-600 to-rose-600 flex items-center justify-center shadow-lg shadow-purple-500/25 text-white shrink-0">
-              <Gem className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-yellow-400 via-amber-500 to-cyan-500 flex items-center justify-center shadow-lg shadow-amber-500/25 text-slate-950 shrink-0">
+              <Zap className="w-6 h-6" />
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                  Passe de Batalha: Edição Sableye
+                  Passe de Batalha: Edição Pikachu
                 </h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 uppercase">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-300 border border-amber-400/40 uppercase">
                   Temporada 1
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Acumule <span className="text-purple-300 font-bold">XP de Batalha</span> para liberar encontros raros com Sableye, pequenas recompensas e o confronto final com <span className="text-rose-300 font-bold">Mega Sableye</span>!
+                Acumule <span className="text-amber-300 font-bold">XP de Batalha</span> para encontros com Pikachu, recompensas bobas e no final um encontro especial com o <span className="text-cyan-300 font-bold">Pikachu Surfista</span> (com o ataque <strong className="text-cyan-200">Surf</strong>)!
               </p>
             </div>
           </div>
@@ -384,15 +398,15 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
         </div>
 
         {/* Current Level Status Card */}
-        <div className="my-4 p-4 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-purple-950/40 border border-purple-500/30 flex flex-col sm:flex-row items-center justify-between gap-4 relative">
+        <div className="my-4 p-4 rounded-2xl bg-gradient-to-r from-slate-950 via-slate-900 to-cyan-950/45 border border-amber-400/35 flex flex-col sm:flex-row items-center justify-between gap-4 relative">
           <div className="flex items-center gap-4 w-full sm:w-auto">
-            <div className="w-14 h-14 rounded-2xl bg-purple-500/20 border-2 border-purple-400 flex flex-col items-center justify-center shrink-0">
-              <span className="text-[10px] font-bold uppercase text-purple-300">Nível</span>
+            <div className="w-14 h-14 rounded-2xl bg-amber-400/20 border-2 border-amber-400 flex flex-col items-center justify-center shrink-0">
+              <span className="text-[10px] font-bold uppercase text-amber-300">Nível</span>
               <span className="text-2xl font-black text-white leading-none">{currentTier}</span>
             </div>
             <div>
               <div className="text-xs font-semibold text-slate-400">Progresso do Passe</div>
-              <div className="text-base font-black text-purple-300">
+              <div className="text-base font-black text-amber-300">
                 {currentXp} <span className="text-xs font-normal text-slate-400">XP Total de Batalha</span>
               </div>
             </div>
@@ -404,26 +418,38 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
               <span className="text-slate-400">
                 {nextTierConfig ? `Para o Nível ${nextTierConfig.tier}:` : 'Passe Completo!'}
               </span>
-              <span className="text-purple-300">
+              <span className="text-amber-300">
                 {nextTierConfig ? `${currentXp} / ${nextTierConfig.requiredXp} XP` : 'MAX'}
               </span>
             </div>
             <div className="w-full h-3 bg-slate-800 rounded-full overflow-hidden border border-slate-700 p-0.5">
               <div
-                className="h-full bg-gradient-to-r from-purple-500 via-fuchsia-400 to-rose-400 rounded-full transition-all duration-500 shadow-sm shadow-purple-500"
+                className="h-full bg-gradient-to-r from-yellow-400 via-amber-400 to-cyan-400 rounded-full transition-all duration-500 shadow-sm shadow-amber-400"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
           </div>
 
-          <img
-            src={MEGA_SABLEYE_SPRITE}
-            alt="Mega Sableye"
-            className="hidden sm:block w-14 h-14 object-contain drop-shadow-[0_0_12px_rgba(244,63,94,0.45)] shrink-0"
-          />
+          <div className="hidden sm:flex relative flex-col items-center justify-center w-16 h-16 shrink-0">
+            <img
+              src={getPokemonDisplaySprite(surfingPikachuPreviewCarrier, 'front', spriteStyle)}
+              alt="Pikachu Surfista"
+              data-pokemon-sprite="true"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const target = e.currentTarget as HTMLImageElement;
+                const fallback = getPokemonFallbackSprite(surfingPikachuPreviewCarrier, 'front', spriteStyle);
+                if (fallback && target.src !== fallback) target.src = fallback;
+              }}
+              className="w-14 h-14 object-contain relative z-10 drop-shadow-[0_0_12px_rgba(56,189,248,0.45)]"
+            />
+            {shouldShowSurfboardOverlay(surfingPikachuPreviewCarrier, spriteStyle) && (
+              <SurfboardUnderlay className="w-14 h-4 -mt-3 relative z-0" />
+            )}
+          </div>
         </div>
 
-        {/* Tabs: Recompensas / Encontros */}
+        {/* Tabs */}
         <div className="flex items-center gap-2 mb-3 flex-wrap relative">
           <button
             onClick={() => {
@@ -432,7 +458,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
             }}
             className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all border ${
               activeTab === 'rewards'
-                ? 'bg-purple-500 text-white border-purple-400 shadow-md shadow-purple-500/25'
+                ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-md shadow-amber-500/25'
                 : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:bg-slate-800'
             }`}
           >
@@ -446,9 +472,9 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
             }}
             className={`px-4 py-2 rounded-xl text-xs font-black flex items-center gap-2 transition-all border ${
               activeTab === 'encounters'
-                ? 'bg-rose-500 text-white border-rose-400 shadow-md shadow-rose-500/25'
+                ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-md shadow-cyan-500/25'
                 : pendingEncounters.length > 0
-                ? 'bg-rose-950/40 text-rose-200 border-rose-500/50 hover:bg-rose-900/40'
+                ? 'bg-cyan-950/40 text-cyan-200 border-cyan-500/50 hover:bg-cyan-900/40'
                 : 'bg-slate-950/80 text-slate-300 border-slate-800 hover:bg-slate-800'
             }`}
           >
@@ -458,7 +484,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
           {encounterBanner && (
             <button
               onClick={() => setActiveTab('encounters')}
-              className="ml-auto text-[11px] font-bold text-rose-200 bg-rose-500/15 border border-rose-500/40 px-3 py-1.5 rounded-xl flex items-center gap-1.5 hover:bg-rose-500/25 transition-all"
+              className="ml-auto text-[11px] font-bold text-cyan-200 bg-cyan-500/15 border border-cyan-500/40 px-3 py-1.5 rounded-xl flex items-center gap-1.5 hover:bg-cyan-500/25 transition-all"
             >
               <span>{encounterBanner}</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -469,65 +495,68 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
         {/* Content Area */}
         {activeTab === 'encounters' ? (
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y pr-1 space-y-3 custom-scrollbar relative">
-            <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-purple-500/25 text-xs text-slate-300 flex items-center gap-2.5">
-              <Swords className="w-4 h-4 text-purple-300 shrink-0" />
+            <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-amber-400/25 text-xs text-slate-300 flex items-center gap-2.5">
+              <Swords className="w-4 h-4 text-amber-300 shrink-0" />
               <span>
-                Os encontros resgatados no passe ficam guardados aqui. Inicie <strong className="text-purple-200">um de cada vez</strong> para batalhar e capturar o Pokémon!
+                Os encontros resgatados no passe ficam guardados aqui. Inicie <strong className="text-amber-200">um de cada vez</strong> para batalhar e capturar o Pikachu!
               </span>
             </div>
 
             {pendingEncounters.length === 0 ? (
               <div className="py-12 px-4 text-center rounded-2xl border border-dashed border-slate-800 bg-slate-950/40">
-                <Flame className="w-10 h-10 text-slate-700 mx-auto mb-2" />
+                <Waves className="w-10 h-10 text-slate-700 mx-auto mb-2" />
                 <div className="text-sm font-bold text-slate-400">Nenhum encontro pendente no momento</div>
                 <div className="text-xs text-slate-500 mt-1">
-                  Resgate uma recompensa de encontro com Sableye na aba Recompensas para liberá-lo aqui.
+                  Resgate uma recompensa de encontro com Pikachu na aba Recompensas para liberá-lo aqui.
                 </div>
               </div>
             ) : (
               pendingEncounters.map((pkmn, idx) => {
                 const isNext = idx === 0;
-                const spriteUrl =
-                  pkmn.sprites?.animatedFront ||
-                  pkmn.sprites?.front ||
-                  (pkmn.isShiny
-                    ? `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/shiny/${pkmn.pokedexId}.png`
-                    : `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${pkmn.pokedexId}.png`);
+                const spriteUrl = getPokemonDisplaySprite(pkmn, 'front', spriteStyle);
+                const showBoard = shouldShowSurfboardOverlay(pkmn, spriteStyle);
 
                 return (
                   <div
                     key={pkmn.instanceId || `${pkmn.pokedexId}-${idx}`}
                     className={`p-4 rounded-2xl border flex flex-col sm:flex-row items-center justify-between gap-4 transition-all ${
                       isNext
-                        ? pkmn.isMega
-                          ? 'bg-gradient-to-r from-rose-950/45 via-slate-900 to-purple-950/45 border-rose-500/70 shadow-lg shadow-rose-500/15'
-                          : 'bg-gradient-to-r from-purple-950/40 via-slate-900 to-fuchsia-950/30 border-purple-500/70 shadow-lg shadow-purple-500/10'
+                        ? pkmn.isSurfingPikachu
+                          ? 'bg-gradient-to-r from-cyan-950/55 via-slate-900 to-amber-950/45 border-cyan-400/75 shadow-lg shadow-cyan-500/20'
+                          : 'bg-gradient-to-r from-amber-950/40 via-slate-900 to-yellow-950/30 border-amber-400/70 shadow-lg shadow-amber-500/10'
                         : 'bg-slate-950/70 border-slate-800 opacity-75'
                     }`}
                   >
                     <div className="flex items-center gap-4 w-full sm:w-auto">
-                      <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-700 flex items-center justify-center relative shrink-0">
+                      <div className="w-16 h-16 rounded-2xl bg-slate-900 border border-slate-700 flex flex-col items-center justify-center relative shrink-0 overflow-visible">
                         <img
                           src={spriteUrl}
                           alt={pkmn.displayName}
                           data-pokemon-sprite="true"
-                          className="w-14 h-14 object-contain"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget as HTMLImageElement;
+                            const fallback = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                            if (fallback && target.src !== fallback) target.src = fallback;
+                          }}
+                          className={`w-14 h-14 object-contain relative z-10 ${showBoard ? '-mb-2' : ''}`}
                         />
+                        {showBoard && <SurfboardUnderlay className="w-14 h-3.5 relative z-0" />}
                         {pkmn.isShiny && (
-                          <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded-full shadow">
+                          <span className="absolute -top-1.5 -right-1.5 bg-amber-400 text-slate-950 text-[9px] font-black px-1.5 py-0.5 rounded-full shadow z-20">
                             SHINY
                           </span>
                         )}
-                        {pkmn.isMega && (
-                          <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-rose-500 text-white text-[8px] font-black px-1.5 py-0.5 rounded-full shadow whitespace-nowrap">
-                            MEGA
+                        {pkmn.isSurfingPikachu && (
+                          <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-cyan-500 text-slate-950 text-[8px] font-black px-1.5 py-0.5 rounded-full shadow whitespace-nowrap z-20">
+                            SURF
                           </span>
                         )}
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-black text-white">{pkmn.displayName}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/40">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-400/20 text-amber-200 border border-amber-400/40">
                             Nv. {pkmn.level}
                           </span>
                           {!isNext && (
@@ -538,8 +567,8 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                         </div>
                         <div className="text-[11px] text-slate-400 mt-0.5">
                           HP: <span className="text-slate-200 font-bold">{pkmn.maxHp ?? pkmn.calculatedStats?.hp ?? 0}</span> •{' '}
-                          {pkmn.uncatchable || pkmn.isMega
-                            ? 'Incapturável! Desvia de Pokébolas — derrote-o para ganhar a Sablenite.'
+                          {pkmn.isSurfingPikachu
+                            ? 'Edição especial! Já sabe o ataque Surf e pode ser capturado!'
                             : pkmn.isShiny
                             ? '✨ Variante Shiny raríssima!'
                             : 'Pronto para batalha e captura.'}
@@ -560,7 +589,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                         }}
                         className={`w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs flex items-center justify-center gap-1.5 transition-all ${
                           isNext
-                            ? 'bg-gradient-to-r from-purple-500 to-rose-500 hover:from-purple-400 hover:to-rose-400 text-white shadow-lg shadow-purple-500/25 active:scale-95'
+                            ? 'bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 shadow-lg shadow-amber-500/25 active:scale-95'
                             : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                         }`}
                       >
@@ -580,7 +609,8 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
               const isUnlocked = currentXp >= tier.requiredXp;
               const isClaimed = claimedTiers.includes(tier.tier);
               const canClaim = isUnlocked && !isClaimed;
-              const isFinalTier = Boolean(tier.isMegaEncounter);
+              const isFinalTier = Boolean(tier.isSurfingPikachu);
+              const previewCarrier = isFinalTier ? surfingPikachuPreviewCarrier : normalPikachuPreviewCarrier;
 
               return (
                 <div
@@ -589,11 +619,11 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                     isClaimed
                       ? 'bg-slate-950/60 border-slate-800/80 opacity-70'
                       : isFinalTier && canClaim
-                      ? 'bg-gradient-to-r from-rose-950/55 via-slate-900 to-purple-950/55 border-rose-400 shadow-lg shadow-rose-500/20'
+                      ? 'bg-gradient-to-r from-cyan-950/55 via-slate-900 to-amber-950/55 border-cyan-400 shadow-lg shadow-cyan-500/20'
                       : canClaim
-                      ? 'bg-gradient-to-r from-purple-950/45 via-slate-900 to-fuchsia-950/35 border-purple-400 shadow-lg shadow-purple-500/15'
+                      ? 'bg-gradient-to-r from-amber-950/45 via-slate-900 to-yellow-950/35 border-amber-400 shadow-lg shadow-amber-500/15'
                       : isFinalTier
-                      ? 'bg-gradient-to-r from-rose-950/25 via-slate-950 to-purple-950/25 border-rose-500/40'
+                      ? 'bg-gradient-to-r from-cyan-950/30 via-slate-950 to-amber-950/25 border-cyan-500/45'
                       : 'bg-slate-950/80 border-slate-800'
                   }`}
                 >
@@ -604,9 +634,9 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                         isClaimed
                           ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30'
                           : isFinalTier
-                          ? 'bg-gradient-to-br from-rose-500 to-purple-600 text-white border-rose-300 shadow-md shadow-rose-500/25'
+                          ? 'bg-gradient-to-br from-cyan-400 to-amber-400 text-slate-950 border-cyan-200 shadow-md shadow-cyan-500/25'
                           : isUnlocked
-                          ? 'bg-purple-500 text-white border-purple-300 shadow-md shadow-purple-500/20'
+                          ? 'bg-amber-400 text-slate-950 border-amber-200 shadow-md shadow-amber-500/20'
                           : 'bg-slate-800 text-slate-500 border-slate-700'
                       }`}
                     >
@@ -623,13 +653,13 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                           {tier.title}
                         </span>
                         {tier.badge && (
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 border border-purple-500/35">
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 border border-cyan-400/35">
                             {tier.badge}
                           </span>
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400">
-                        Requer <span className="text-purple-300 font-bold">{tier.requiredXp} XP</span> de Batalha
+                        Requer <span className="text-amber-300 font-bold">{tier.requiredXp} XP</span> de Batalha
                       </div>
                     </div>
                   </div>
@@ -640,17 +670,29 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                       <div
                         className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold ${
                           isFinalTier
-                            ? 'bg-rose-500/15 border-rose-500/45 text-rose-200'
-                            : 'bg-purple-500/15 border-purple-500/40 text-purple-200'
+                            ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-200'
+                            : 'bg-amber-400/15 border-amber-400/40 text-amber-200'
                         }`}
                       >
-                        <img
-                          src={isFinalTier ? MEGA_SABLEYE_SPRITE : SABLEYE_SPRITE}
-                          alt={isFinalTier ? 'Mega Sableye' : 'Sableye'}
-                          className="w-7 h-7 object-contain"
-                        />
+                        <div className="relative flex flex-col items-center justify-center w-8 h-8 shrink-0">
+                          <img
+                            src={getPokemonDisplaySprite(previewCarrier, 'front', spriteStyle)}
+                            alt={isFinalTier ? 'Pikachu Surfista' : 'Pikachu'}
+                            data-pokemon-sprite="true"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const target = e.currentTarget as HTMLImageElement;
+                              const fallback = getPokemonFallbackSprite(previewCarrier, 'front', spriteStyle);
+                              if (fallback && target.src !== fallback) target.src = fallback;
+                            }}
+                            className="w-7 h-7 object-contain relative z-10"
+                          />
+                          {shouldShowSurfboardOverlay(previewCarrier, spriteStyle) && (
+                            <SurfboardUnderlay className="w-7 h-2 -mt-1.5 relative z-0" />
+                          )}
+                        </div>
                         <span>
-                          {isFinalTier ? 'Mega Sableye (Chefe)' : 'Sableye'} Nv.{tier.encounterLevel}
+                          {isFinalTier ? 'Pikachu Surfista' : 'Pikachu'} Nv.{tier.encounterLevel}
                         </span>
                         <span className="text-[10px] text-amber-300 font-semibold">
                           ({formatShinyChance(tier.encounterShinyChance ?? 0.005)})
@@ -658,33 +700,16 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                       </div>
                     )}
                     {isFinalTier && (
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/60 border border-rose-500/45 text-[11px] text-rose-200 font-bold">
-                        {ITEMS_DATABASE['sablenite']?.sprite && (
-                          <img
-                            src={ITEMS_DATABASE['sablenite'].sprite}
-                            alt="Sablenite"
-                            className="w-4 h-4 object-contain"
-                          />
-                        )}
-                        <span>Sablenite ao derrotar (incapturável)</span>
-                      </div>
-                    )}
-                    {isFinalTier && !hasKeyStone && (
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-purple-950/60 border border-purple-500/40 text-[11px] text-purple-200 font-semibold">
-                        {ITEMS_DATABASE['key_stone']?.sprite && (
-                          <img
-                            src={ITEMS_DATABASE['key_stone'].sprite}
-                            alt="Mega Bracelete"
-                            className="w-4 h-4 object-contain"
-                          />
-                        )}
-                        <span>+Mega Bracelete ao derrotar</span>
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-950/60 border border-cyan-400/45 text-[11px] text-cyan-200 font-bold">
+                        <Waves className="w-3.5 h-3.5 text-cyan-300" />
+                        <span>Aprende Surf!</span>
                       </div>
                     )}
 
                     {tier.items &&
                       Object.entries(tier.items).map(([itemId, qty]) => {
                         const itemMeta = ITEMS_DATABASE[itemId];
+                        if (!qty || qty <= 0) return null;
                         return (
                           <div
                             key={itemId}
@@ -699,19 +724,6 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                           </div>
                         );
                       })}
-
-                    {tier.grantKeyStoneIfMissing && !hasKeyStone && (
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-950/50 border border-rose-500/35 text-xs text-rose-200 font-medium">
-                        {ITEMS_DATABASE['key_stone']?.sprite && (
-                          <img
-                            src={ITEMS_DATABASE['key_stone'].sprite}
-                            alt="Key Stone"
-                            className="w-4 h-4 object-contain"
-                          />
-                        )}
-                        <span>1x Mega Bracelete</span>
-                      </div>
-                    )}
 
                     {tier.money && (
                       <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-950/40 border border-emerald-800/40 text-xs text-emerald-400 font-bold">
@@ -731,7 +743,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                       <button
                         disabled={claimingTier !== null}
                         onClick={() => handleClaim(tier)}
-                        className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-purple-500 to-rose-500 hover:from-purple-400 hover:to-rose-400 text-white font-black text-xs rounded-xl shadow-lg shadow-purple-500/25 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
+                        className="w-full sm:w-auto px-4 py-2 bg-gradient-to-r from-amber-400 to-cyan-400 hover:from-amber-300 hover:to-cyan-300 text-slate-950 font-black text-xs rounded-xl shadow-lg shadow-amber-500/25 active:scale-95 transition-all flex items-center justify-center gap-1.5 disabled:opacity-60"
                       >
                         <Gift className="w-4 h-4" />
                         {claimingTier === tier.tier ? 'Resgatando...' : 'Resgatar Recompensa'}
@@ -751,7 +763,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
         {/* Footer */}
         <div className="pt-3 border-t border-slate-800 flex justify-between items-center text-xs text-slate-400 relative">
           <div>
-            Ganhe XP vencendo batalhas selvagens (<span className="text-purple-300 font-bold">+100 XP</span>), PvP, Reides e missões!
+            Ganhe XP vencendo batalhas selvagens (<span className="text-amber-300 font-bold">+100 XP</span>), PvP, Reides e missões!
           </div>
           <button
             onClick={() => {

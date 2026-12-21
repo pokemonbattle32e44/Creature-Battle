@@ -265,6 +265,7 @@ export interface PokemonInstance {
     artwork?: string;
   };
   isShiny?: boolean;
+  isSurfingPikachu?: boolean;
   isPseudoLegendary?: boolean;
   isRestricted?: boolean;
   isMythical?: boolean;

@@ -17,7 +17,8 @@ import { MEGA_EVOLUTIONS } from '../data/megaEvolutions';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import { getPokemonSpriteStyle } from '../data/startersAndPokemon';
-import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 import { ITEMS_DATABASE } from '../data/itemsData';
 
 interface TeamViewProps {
@@ -839,7 +840,7 @@ export const TeamView: React.FC<TeamViewProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
               {/* Sprite & Identity */}
               <div className="md:col-span-4 flex items-center gap-4">
-                <div className="w-24 h-24 rounded-2xl bg-slate-950 border border-slate-800 flex items-center justify-center shrink-0">
+                <div className="w-24 h-24 rounded-2xl bg-slate-950 border border-slate-800 flex flex-col items-center justify-center shrink-0 relative">
                   <img
                     src={getPokemonDisplaySprite(selectedPokemon, 'artwork', spriteStyle)}
                     alt={selectedPokemon.displayName}
@@ -853,8 +854,11 @@ export const TeamView: React.FC<TeamViewProps> = ({
                       }
                     }}
                     style={getPokemonSpriteStyle(selectedPokemon)}
-                    className="w-20 h-20 object-contain"
+                    className={`w-20 h-20 object-contain relative z-10 ${shouldShowSurfboardOverlay(selectedPokemon, spriteStyle) ? '-mb-2' : ''}`}
                   />
+                  {shouldShowSurfboardOverlay(selectedPokemon, spriteStyle) && (
+                    <SurfboardUnderlay className="w-20 h-5 absolute bottom-1 z-0" />
+                  )}
                 </div>
                 <div className="min-w-0">
                   <span className="text-[10px] font-mono text-slate-400">

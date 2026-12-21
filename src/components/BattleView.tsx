@@ -17,7 +17,8 @@ import {
   Zap,
 } from 'lucide-react';
 import { PokemonInstance, Move, Item, StatusAilment, WeatherType, BiomeType, GameEvent } from '../types/pokemon';
-import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 import {
   calculateDamage,
   calculateCatchRate,
@@ -1404,6 +1405,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
               </div>
             )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
+            {shouldShowSurfboardOverlay(enemy, spriteStyle) && (
+              <SurfboardUnderlay className="w-28 sm:w-36 h-8 sm:h-10 absolute bottom-2 z-[5]" />
+            )}
             <img
               key={`enemy_${enemy.instanceId}_${enemy.isDynamax ? 'dmax' : enemy.isMega ? 'mega' : enemy.disguiseBroken ? 'busted' : 'disguised'}`}
               src={getPokemonDisplaySprite(enemy, 'front', spriteStyle)}
@@ -1456,6 +1460,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
               <DynamaxOverlay turnsLeft={activePlayer.dynamaxTurnsLeft} isGigantamax={activePlayer.isGigantamax} />
             )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
+            {shouldShowSurfboardOverlay(activePlayer, spriteStyle) && (
+              <SurfboardUnderlay className="w-28 sm:w-36 h-8 sm:h-10 absolute bottom-2 z-[5]" />
+            )}
             <div
               className={`relative z-10 flex items-center justify-center transition-transform duration-300 ${
                 activePlayer.isDynamax ? 'dynamax-scale-player' : 'scale-110'

@@ -1,7 +1,11 @@
 import React, { createContext, useContext } from 'react';
 import { MEGA_EVOLUTIONS } from '../data/megaEvolutions';
+import { getModern3dSpriteUrl } from '../data/modern3dSpriteIndex';
 
 export type SpriteStyle = 'modern' | 'pixel';
+
+export const SURFING_PIKACHU_PIXEL_FRONT = 'https://i.postimg.cc/G35f5CMY/25-(3).gif';
+export const SURFING_PIKACHU_PIXEL_BACK = 'https://i.postimg.cc/RCJcR52M/25-(5).gif';
 
 interface SpriteStyleContextValue {
   spriteStyle: SpriteStyle;
@@ -32,6 +36,7 @@ type SpriteCarrier = {
   name?: string;
   heldItem?: string;
   isShiny?: boolean;
+  isSurfingPikachu?: boolean;
   isMega?: boolean;
   preferMegaForm?: boolean;
   isDynamax?: boolean;
@@ -47,7 +52,7 @@ type SpriteCarrier = {
 };
 
 const POKEAPI_SPRITE_BASE = 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon';
-const SHOWDOWN_GIF_REGEX = /\/other\/showdown\/(back\/)?(shiny\/)?(\d+)\.gif(?:\?.*)?$/i;
+const ANIMATED_URL_REGEX = /\/(?:other\/showdown|versions\/generation-(?:viii|ix)\/[a-z-]+)\/(back\/)?(shiny\/)?(\d+)\.(?:gif|webp)(?:\?.*)?$/i;
 
 function getPokemonId(pokemon?: SpriteCarrier | null): number | null {
   if (!pokemon) return null;
@@ -66,20 +71,49 @@ function getPreferredMegaFormNum(pokemon?: SpriteCarrier | null): string | null 
     (m) => m.baseSpeciesId === baseId && m.requiredMegaStone === pokemon.heldItem
   );
   if (!mega) return null;
-  const match = mega.sprites.front.match(/\/(\d+)\.(?:gif|png)(?:\?.*)?$/i);
+  const match = mega.sprites.front.match(/\/(\d+)\.(?:gif|webp|png)(?:\?.*)?$/i);
   return match ? match[1] : null;
 }
 
-function extractShowdownFormId(url?: string): number | null {
+function extractFormIdFromUrl(url?: string): number | null {
   if (!url) return null;
-  const match = url.match(SHOWDOWN_GIF_REGEX);
-  if (!match) return null;
-  const parsed = Number(match[3]);
-  return Number.isFinite(parsed) ? parsed : null;
+  const match = url.match(ANIMATED_URL_REGEX);
+  if (match) {
+    const parsed = Number(match[3]);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  const generic = url.match(/\/(\d+)\.(?:gif|webp|png)(?:\?.*)?$/i);
+  if (generic) {
+    const parsed = Number(generic[1]);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
-function rewriteShowdownToPixelPng(url: string, forceBack?: boolean, forceShiny?: boolean): string {
-  const match = url.match(SHOWDOWN_GIF_REGEX);
+function resolveEffectiveFormId(pokemon: SpriteCarrier, isBack: boolean): number | null {
+  const baseId = getPokemonId(pokemon);
+  if (baseId === 778) {
+    return pokemon.disguiseBroken ? 10143 : 778;
+  }
+  const preferredMegaNum = getPreferredMegaFormNum(pokemon);
+  if (preferredMegaNum) {
+    return Number(preferredMegaNum);
+  }
+  if (pokemon.isMega || pokemon.isDynamax) {
+    const fromSprite =
+      extractFormIdFromUrl(isBack ? pokemon.sprites?.animatedBack || pokemon.sprites?.back : pokemon.sprites?.animatedFront || pokemon.sprites?.front) ||
+      extractFormIdFromUrl(pokemon.sprites?.front);
+    if (fromSprite && fromSprite > 10000) return fromSprite;
+  }
+  const formFromUrl =
+    extractFormIdFromUrl(isBack ? pokemon.sprites?.animatedBack || pokemon.sprites?.back : pokemon.sprites?.animatedFront || pokemon.sprites?.front) ||
+    extractFormIdFromUrl(pokemon.sprites?.front);
+  if (formFromUrl && formFromUrl > 10000) return formFromUrl;
+  return baseId;
+}
+
+function rewriteAnimatedToPixelPng(url: string, forceBack?: boolean, forceShiny?: boolean): string {
+  const match = url.match(ANIMATED_URL_REGEX);
   if (!match) return url;
   const isBack = forceBack !== undefined ? forceBack : Boolean(match[1]);
   const isShiny = forceShiny !== undefined ? forceShiny : Boolean(match[2]);
@@ -87,50 +121,46 @@ function rewriteShowdownToPixelPng(url: string, forceBack?: boolean, forceShiny?
   return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${id}.png`;
 }
 
+export function shouldShowSurfboardOverlay(
+  pokemon: SpriteCarrier | null | undefined,
+  spriteStyle: SpriteStyle
+): boolean {
+  return Boolean(pokemon?.isSurfingPikachu && spriteStyle === 'modern');
+}
+
 export function getPokemonFallbackSprite(
   pokemon: SpriteCarrier | null | undefined,
   slot: 'front' | 'back' | 'artwork',
   spriteStyle: SpriteStyle
 ): string {
-  if (!pokemon || !pokemon.sprites) return '';
-  const { sprites } = pokemon;
+  if (!pokemon) return '';
+  const sprites = pokemon.sprites || {};
   const isBack = slot === 'back';
   const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
-  const baseIdForMimikyu = getPokemonId(pokemon);
-  if (baseIdForMimikyu === 778) {
-    const mimikyuFormId = pokemon.disguiseBroken ? 10143 : 778;
-    const shinyPath = isShiny ? 'shiny/' : '';
-    if (spriteStyle === 'modern' && slot === 'artwork') {
-      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${mimikyuFormId}.png`;
-    }
-    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.png`;
+
+  if (pokemon.isSurfingPikachu && spriteStyle === 'pixel') {
+    return isBack ? SURFING_PIKACHU_PIXEL_BACK : SURFING_PIKACHU_PIXEL_FRONT;
   }
 
-  const preferredMegaNum = getPreferredMegaFormNum(pokemon);
-  if (preferredMegaNum) {
-    if (spriteStyle === 'pixel') {
-      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${preferredMegaNum}.png`;
-    }
-    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${preferredMegaNum}.png`;
-  }
+  const effectiveId = resolveEffectiveFormId(pokemon, isBack);
+  const shinyPath = isShiny ? 'shiny/' : '';
 
   if (spriteStyle === 'modern') {
+    if (pokemon.isSurfingPikachu) {
+      return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}25.gif`;
+    }
+    if (effectiveId && effectiveId > 0) {
+      return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}${effectiveId}.gif`;
+    }
     return (isBack ? sprites.back || sprites.front : sprites.front) || sprites.artwork || '';
   }
 
-  const frontFormId = extractShowdownFormId(sprites.front) || extractShowdownFormId(sprites.animatedFront);
-  const baseId = getPokemonId(pokemon);
-  const targetId = frontFormId && frontFormId > 10000 ? frontFormId : baseId;
-
-  if (targetId && targetId > 0) {
-    if (isBack) {
-      return `${POKEAPI_SPRITE_BASE}/back/${isShiny ? 'shiny/' : ''}${targetId}.png`;
-    }
-    return `${POKEAPI_SPRITE_BASE}/${isShiny ? 'shiny/' : ''}${targetId}.png`;
+  if (effectiveId && effectiveId > 0) {
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${effectiveId}.png`;
   }
 
   if (sprites.front) {
-    return rewriteShowdownToPixelPng(sprites.front, false, isShiny);
+    return rewriteAnimatedToPixelPng(sprites.front, isBack, isShiny);
   }
   return '';
 }
@@ -140,38 +170,32 @@ export function getPokemonDisplaySprite(
   slot: 'front' | 'back' | 'artwork',
   spriteStyle: SpriteStyle
 ): string {
-  if (!pokemon || !pokemon.sprites) return '';
-  const { sprites } = pokemon;
+  if (!pokemon) return '';
+  const sprites = pokemon.sprites || {};
   const isBack = slot === 'back';
   const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
+  const shinyPath = isShiny ? 'shiny/' : '';
 
-  // Handle Mimikyu Disguised (778) / Busted (10143) explicitly with full shiny support
-  if (getPokemonId(pokemon) === 778) {
-    const mimikyuFormId = pokemon.disguiseBroken ? 10143 : 778;
-    const shinyPath = isShiny ? 'shiny/' : '';
-    if (spriteStyle === 'pixel') {
-      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.png`;
-    }
-    if (slot === 'artwork') {
-      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${mimikyuFormId}.png`;
-    }
-    return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.gif`;
+  // Custom Surfing Pikachu pixel sprites provided by the user
+  if (pokemon.isSurfingPikachu && spriteStyle === 'pixel') {
+    return isBack ? SURFING_PIKACHU_PIXEL_BACK : SURFING_PIKACHU_PIXEL_FRONT;
   }
 
-  // Show Mega Evolution sprite outside battle when player selected "Forma Mega"
-  const preferredMegaNum = getPreferredMegaFormNum(pokemon);
-  if (preferredMegaNum) {
-    const shinyPath = isShiny ? 'shiny/' : '';
-    if (spriteStyle === 'pixel') {
-      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${preferredMegaNum}.png`;
-    }
-    if (slot === 'artwork') {
-      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${preferredMegaNum}.png`;
-    }
-    return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}${preferredMegaNum}.gif`;
-  }
+  const effectiveId = resolveEffectiveFormId(pokemon, isBack);
 
+  // Modern 3D style: exact priority order:
+  // Legends: Z-A -> Scarlet & Violet -> Sword & Shield -> Legends: Arceus -> Pokémon Champions
   if (spriteStyle === 'modern') {
+    if (pokemon.isSurfingPikachu) {
+      const pika3d = getModern3dSpriteUrl(25, { back: isBack, shiny: isShiny });
+      return pika3d || `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}25.gif`;
+    }
+
+    if (effectiveId && effectiveId > 0) {
+      const modern3d = getModern3dSpriteUrl(effectiveId, { back: isBack, shiny: isShiny });
+      if (modern3d) return modern3d;
+    }
+
     if (slot === 'artwork') {
       return sprites.artwork || sprites.animatedFront || sprites.front || '';
     }
@@ -182,34 +206,26 @@ export function getPokemonDisplaySprite(
   }
 
   // Pixel (Retro) mode
-  const formId =
-    extractShowdownFormId(isBack ? sprites.animatedBack || sprites.back : sprites.animatedFront || sprites.front) ||
-    extractShowdownFormId(sprites.front);
-
-  if (pokemon.isMega || pokemon.isDynamax || (formId !== null && formId > 10000)) {
-    const rawUrl = (isBack ? sprites.back || sprites.animatedBack : sprites.front || sprites.animatedFront) || sprites.front || '';
-    if (SHOWDOWN_GIF_REGEX.test(rawUrl)) {
-      return rewriteShowdownToPixelPng(rawUrl, isBack, isShiny);
-    }
-    if (rawUrl && rawUrl.endsWith('.png')) {
-      return rawUrl;
-    }
-    if (formId) {
-      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${formId}.png`;
-    }
+  const baseId = getPokemonId(pokemon);
+  if (baseId === 778) {
+    const mimikyuFormId = pokemon.disguiseBroken ? 10143 : 778;
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.png`;
   }
 
-  const id = getPokemonId(pokemon);
-  if (id && id > 0) {
+  if (effectiveId && (pokemon.isMega || pokemon.isDynamax || effectiveId > 10000)) {
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${effectiveId}.png`;
+  }
+
+  if (baseId && baseId > 0) {
     if (slot === 'artwork') {
-      return `${POKEAPI_SPRITE_BASE}/${isShiny ? 'shiny/' : ''}${id}.png`;
+      return `${POKEAPI_SPRITE_BASE}/${shinyPath}${baseId}.png`;
     }
-    if (id <= 649) {
-      return `${POKEAPI_SPRITE_BASE}/versions/generation-v/black-white/animated/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${id}.gif`;
+    if (baseId <= 649) {
+      return `${POKEAPI_SPRITE_BASE}/versions/generation-v/black-white/animated/${isBack ? 'back/' : ''}${shinyPath}${baseId}.gif`;
     }
-    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${id}.png`;
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${baseId}.png`;
   }
 
   const candidate = (isBack ? sprites.back || sprites.front : sprites.front) || '';
-  return rewriteShowdownToPixelPng(candidate, isBack, isShiny);
+  return rewriteAnimatedToPixelPng(candidate, isBack, isShiny);
 }

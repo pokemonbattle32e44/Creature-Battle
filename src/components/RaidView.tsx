@@ -73,7 +73,8 @@ import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } fr
 import { DynamaxOverlay } from './DynamaxOverlay';
 import { TransformationOverlay, TransformationEvent } from './TransformationOverlay';
 import { soundEngine } from '../utils/soundEngine';
-import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 import { TeamView } from './TeamView';
 import { RarityBadge } from './RarityBadge';
 
@@ -1943,6 +1944,9 @@ export const RaidView: React.FC<RaidViewProps> = ({
                     <div className="relative flex items-center justify-center">
                       {myActivePokemon.isDynamax && (
                         <DynamaxOverlay turnsLeft={myActivePokemon.dynamaxTurnsLeft} isGigantamax={myActivePokemon.isGigantamax} compact />
+                      )}
+                      {shouldShowSurfboardOverlay(myActivePokemon, spriteStyle) && (
+                        <SurfboardUnderlay className="w-24 sm:w-28 h-6 sm:h-8 absolute bottom-0 z-[5]" />
                       )}
                       <div
                         className={`relative z-10 flex items-center justify-center transition-transform duration-300 ${

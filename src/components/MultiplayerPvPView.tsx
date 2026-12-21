@@ -23,7 +23,8 @@ import { doc, onSnapshot, setDoc, updateDoc, deleteDoc, collection, query, where
 import { soundEngine } from '../utils/soundEngine';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
-import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 import { calculateDamage, getEffectiveStat, normalizePokemonInstance, applyMegaEvolution, revertMegaEvolution, MEGA_DURATION_TURNS } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
 import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
@@ -1097,6 +1098,9 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                   className="relative flex flex-col justify-center items-center w-36 h-36 sm:w-44 sm:h-44 pr-2 pt-1"
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-emerald-950 to-teal-950 border border-emerald-500/30 shadow-lg opacity-90 blur-[1px]"></div>
+                  {shouldShowSurfboardOverlay(opponentActivePkmn, spriteStyle) && (
+                    <SurfboardUnderlay className="w-28 sm:w-36 h-8 sm:h-10 absolute bottom-2 z-[5]" />
+                  )}
                   {opponentActivePkmn.isDynamax && (
                     <DynamaxOverlay turnsLeft={opponentActivePkmn.dynamaxTurnsLeft} isGigantamax={opponentActivePkmn.isGigantamax} />
                   )}
@@ -1146,6 +1150,9 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                   className="relative flex flex-col justify-center items-center w-36 h-36 sm:w-44 sm:h-44 pl-2 pb-1"
                 >
                   <div className="absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r from-teal-950 to-emerald-950 border border-teal-500/30 shadow-lg opacity-90 blur-[1px]"></div>
+                  {shouldShowSurfboardOverlay(myActivePkmn, spriteStyle) && (
+                    <SurfboardUnderlay className="w-28 sm:w-36 h-8 sm:h-10 absolute bottom-2 z-[5]" />
+                  )}
                   {myActivePkmn.isDynamax && (
                     <DynamaxOverlay turnsLeft={myActivePkmn.dynamaxTurnsLeft} isGigantamax={myActivePkmn.isGigantamax} />
                   )}
