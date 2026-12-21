@@ -20,6 +20,40 @@ import { ALL_POKEMON_NAMES } from '../data/pokemonNames';
 
 export const MEGA_DURATION_TURNS = 5;
 
+export function isMimikyuPokemon(pkmn?: any): boolean {
+  if (!pkmn || typeof pkmn !== 'object') return false;
+  const id = Number(pkmn.pokedexId ?? pkmn.id);
+  const name = String(pkmn.name || '').toLowerCase();
+  const displayName = String(pkmn.displayName || '').toLowerCase();
+  return id === 778 || pkmn.ability === 'Disguise' || name.includes('mimikyu') || displayName.includes('mimikyu');
+}
+
+export function getMimikyuSprites(isShiny: boolean = false, busted: boolean = false) {
+  return getSpriteUrls(busted ? 10143 : 778, 'mimikyu', isShiny);
+}
+
+export function revertMimikyuDisguise(pokemon: PokemonInstance): PokemonInstance {
+  if (!isMimikyuPokemon(pokemon)) return pokemon;
+  const isShiny = Boolean(pokemon.isShiny || pokemon.sprites?.front?.includes('/shiny/'));
+  const hasBustedSprites = Boolean(
+    pokemon.sprites?.front?.includes('10143') ||
+    pokemon.sprites?.animatedFront?.includes('10143') ||
+    pokemon.sprites?.back?.includes('10143') ||
+    pokemon.sprites?.animatedBack?.includes('10143') ||
+    pokemon.sprites?.artwork?.includes('10143')
+  );
+  const needsNameFix = pokemon.displayName !== 'Mimikyu';
+  if (!pokemon.disguiseBroken && !hasBustedSprites && !needsNameFix) {
+    return pokemon;
+  }
+  return {
+    ...pokemon,
+    displayName: 'Mimikyu',
+    disguiseBroken: false,
+    sprites: getMimikyuSprites(isShiny, false),
+  };
+}
+
 export function isRemovedSpecialPokemon(pkmn?: any): boolean {
   if (!pkmn || typeof pkmn !== 'object') return false;
   const id = Number(pkmn.pokedexId ?? pkmn.id);
@@ -380,10 +414,18 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
 
   const maxHp = pkmn.maxHp || (baseData ? calculateStat(baseData.baseStats.hp, pkmn.level || 1, true, ivs.hp, evs.hp) : 50);
 
+  const isMimikyu = id === 778 || pkmn.ability === 'Disguise' || String(pkmn.name || '').toLowerCase().includes('mimikyu') || String(pkmn.displayName || '').toLowerCase().includes('mimikyu');
+  if (isMimikyu) {
+    const isShinyMimikyu = Boolean(pkmn.isShiny || sprites?.front?.includes('/shiny/'));
+    sprites = getMimikyuSprites(isShinyMimikyu, false);
+  }
+
   const officialName = id >= 1 && id <= 1025 ? ALL_POKEMON_NAMES[id] : undefined;
   const rawDisplayName = typeof pkmn.displayName === 'string' ? pkmn.displayName.trim() : '';
   const isPlaceholderName = !rawDisplayName || /^pok[eé]mon\s*#\d+$/i.test(rawDisplayName);
-  const resolvedDisplayName = !isPlaceholderName
+  const resolvedDisplayName = isMimikyu
+    ? 'Mimikyu'
+    : !isPlaceholderName
     ? rawDisplayName
     : officialName || baseData?.displayName || (pkmn.name ? pkmn.name.charAt(0).toUpperCase() + pkmn.name.slice(1) : `Pokémon #${id}`);
 
@@ -453,6 +495,7 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     dynamaxTurnsLeft: pkmn.dynamaxTurnsLeft,
     originalHpBeforeDynamax: pkmn.originalHpBeforeDynamax,
     heldItem: pkmn.heldItem,
+    ...(isMimikyu ? { disguiseBroken: false } : typeof pkmn.disguiseBroken === 'boolean' ? { disguiseBroken: pkmn.disguiseBroken } : {}),
   };
 }
 

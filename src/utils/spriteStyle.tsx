@@ -36,6 +36,7 @@ type SpriteCarrier = {
   preferMegaForm?: boolean;
   isDynamax?: boolean;
   isGigantamax?: boolean;
+  disguiseBroken?: boolean;
   sprites?: {
     front?: string;
     back?: string;
@@ -95,6 +96,15 @@ export function getPokemonFallbackSprite(
   const { sprites } = pokemon;
   const isBack = slot === 'back';
   const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
+  const baseIdForMimikyu = getPokemonId(pokemon);
+  if (baseIdForMimikyu === 778) {
+    const mimikyuFormId = pokemon.disguiseBroken ? 10143 : 778;
+    const shinyPath = isShiny ? 'shiny/' : '';
+    if (spriteStyle === 'modern' && slot === 'artwork') {
+      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${mimikyuFormId}.png`;
+    }
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.png`;
+  }
 
   const preferredMegaNum = getPreferredMegaFormNum(pokemon);
   if (preferredMegaNum) {
@@ -134,6 +144,19 @@ export function getPokemonDisplaySprite(
   const { sprites } = pokemon;
   const isBack = slot === 'back';
   const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
+
+  // Handle Mimikyu Disguised (778) / Busted (10143) explicitly with full shiny support
+  if (getPokemonId(pokemon) === 778) {
+    const mimikyuFormId = pokemon.disguiseBroken ? 10143 : 778;
+    const shinyPath = isShiny ? 'shiny/' : '';
+    if (spriteStyle === 'pixel') {
+      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.png`;
+    }
+    if (slot === 'artwork') {
+      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${mimikyuFormId}.png`;
+    }
+    return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}${mimikyuFormId}.gif`;
+  }
 
   // Show Mega Evolution sprite outside battle when player selected "Forma Mega"
   const preferredMegaNum = getPreferredMegaFormNum(pokemon);

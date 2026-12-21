@@ -294,11 +294,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
 
           {/* Animated Main Sprite / Artwork */}
           <div
-            className="relative my-4 flex justify-center items-center group cursor-pointer active:scale-90 transition-transform duration-200"
+            className={`relative ${leadPokemon.pokedexId === 778 ? 'my-6' : 'my-4'} flex justify-center items-center group cursor-pointer active:scale-90 transition-transform duration-200 overflow-visible`}
             onClick={() => soundEngine.playCry(leadPokemon.pokedexId)}
             title="Clique para ouvir o som do Pokémon!"
           >
-            <div className="absolute w-44 h-44 bg-gradient-to-tr from-emerald-500/20 to-teal-500/10 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500"></div>
+            <div className={`absolute ${leadPokemon.pokedexId === 778 ? 'w-52 h-52' : 'w-44 h-44'} bg-gradient-to-tr from-emerald-500/20 to-teal-500/10 rounded-full blur-2xl group-hover:scale-110 transition-transform duration-500`}></div>
             <img
               src={getPokemonDisplaySprite(leadPokemon, 'front', spriteStyle)}
               alt={leadPokemon.displayName}
@@ -311,7 +311,11 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   target.src = fallback;
                 }
               }}
-              className="w-48 h-48 sm:w-56 sm:h-56 object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300"
+              className={`${
+                leadPokemon.pokedexId === 778
+                  ? 'w-60 h-60 sm:w-72 sm:h-72 scale-[1.22]'
+                  : 'w-48 h-48 sm:w-56 sm:h-56'
+              } object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300`}
             />
           </div>
 

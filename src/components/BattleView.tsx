@@ -28,6 +28,8 @@ import {
   revertMegaEvolution,
   applyTerastallization,
   revertTerastallization,
+  revertMimikyuDisguise,
+  getMimikyuSprites,
   MEGA_DURATION_TURNS,
 } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
@@ -74,9 +76,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
 }) => {
   const { spriteStyle } = useSpriteStyle();
   // Battle state
-  const [team, setTeam] = useState<PokemonInstance[]>(playerTeam);
+  const [team, setTeam] = useState<PokemonInstance[]>(() => playerTeam.map(revertMimikyuDisguise));
   const [activePlayerIndex, setActivePlayerIndex] = useState(0);
-  const [enemy, setEnemy] = useState<PokemonInstance>(initialWild);
+  const [enemy, setEnemy] = useState<PokemonInstance>(() => revertMimikyuDisguise(initialWild));
   const [weather, setWeather] = useState<WeatherType>('none');
   const [weatherTurns, setWeatherTurns] = useState(0);
 
@@ -563,34 +565,34 @@ export const BattleView: React.FC<BattleViewProps> = ({
       const disguiseBreakDmg = Math.max(1, Math.floor(defender.maxHp / 8));
       const postDisguiseHp = Math.max(1, defender.currentHp - disguiseBreakDmg);
       
-      const bustedSprites = {
-        front: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/10143.png',
-        animatedFront: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/showdown/10143.gif',
-        back: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/back/10143.png',
-        artwork: 'https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/10143.png',
-      };
+      const isShinyDefender = Boolean(defender.isShiny || defender.sprites?.front?.includes('/shiny/'));
+      const bustedSprites = getMimikyuSprites(isShinyDefender, true);
 
       if (isPlayerAttacker) {
         setEnemy((prev) => ({
           ...prev,
           disguiseBroken: true,
           currentHp: postDisguiseHp,
-          displayName: 'Mimikyu (Forma Desmascarada)',
-          sprites: { ...prev.sprites, ...bustedSprites },
+          displayName: 'Mimikyu',
+          sprites: bustedSprites,
         }));
       } else {
-        const updatedTeam = [...team];
-        updatedTeam[pIndex] = {
-          ...updatedTeam[pIndex],
-          disguiseBroken: true,
-          currentHp: postDisguiseHp,
-          displayName: 'Mimikyu (Forma Desmascarada)',
-          sprites: { ...updatedTeam[pIndex].sprites, ...bustedSprites },
-        };
-        setTeam(updatedTeam);
+        setTeam((prev) =>
+          prev.map((pk, idx) =>
+            idx === pIndex
+              ? {
+                  ...pk,
+                  disguiseBroken: true,
+                  currentHp: postDisguiseHp,
+                  displayName: 'Mimikyu',
+                  sprites: bustedSprites,
+                }
+              : pk
+          )
+        );
       }
       triggerFloatingText(isPlayerAttacker ? 'enemy' : 'player', `Disfarce Rompido! (-${disguiseBreakDmg} HP)`, 'text-purple-400 font-extrabold');
-      addLog(`🛡️ O Disfarce de ${defender.displayName} se rompeu ao absorver o impacto! Mimikyu sofreu ${disguiseBreakDmg} HP e revelou sua Forma Desmascarada (Busted)! A partir de agora ele receberá dano normalmente.`);
+      addLog(`🛡️ O Disfarce de Mimikyu se rompeu ao absorver o impacto! Ele sofreu ${disguiseBreakDmg} HP e a partir de agora receberá dano normalmente.`);
     }
 
     // Focus Sash / Sturdy survival
@@ -1114,6 +1116,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
       if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
       if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
+      cleaned = revertMimikyuDisguise(cleaned);
       return cleaned;
     });
 
@@ -1130,6 +1133,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
       if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
       if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
+      cleaned = revertMimikyuDisguise(cleaned);
       return cleaned;
     });
     onUpdateTeam(finalCleanTeam);
@@ -1145,6 +1149,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
         if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
         if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
+        cleaned = revertMimikyuDisguise(cleaned);
         return {
           ...cleaned,
           currentHp: cleaned.maxHp,
@@ -1219,6 +1224,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         if (cleaned.isDynamax) cleaned = revertDynamax(cleaned);
         if (cleaned.isMega) cleaned = revertMegaEvolution(cleaned);
         if (cleaned.isTerastallized) cleaned = revertTerastallization(cleaned);
+        cleaned = revertMimikyuDisguise(cleaned);
         return cleaned;
       });
 
@@ -1226,6 +1232,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (cleanedEnemy.isDynamax) cleanedEnemy = revertDynamax(cleanedEnemy);
       if (cleanedEnemy.isMega) cleanedEnemy = revertMegaEvolution(cleanedEnemy);
       if (cleanedEnemy.isTerastallized) cleanedEnemy = revertTerastallization(cleanedEnemy);
+      cleanedEnemy = revertMimikyuDisguise(cleanedEnemy);
 
       await delay(1500);
       onWinBattle(finalCleanTeam, catchPrize, cleanedEnemy);
@@ -1398,6 +1405,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
             )}
             <div className={`absolute bottom-1 w-32 h-8 rounded-full bg-gradient-to-r ${biomeConfig.groundGradient} shadow-lg opacity-90 border`}></div>
             <img
+              key={`enemy_${enemy.instanceId}_${enemy.isDynamax ? 'dmax' : enemy.isMega ? 'mega' : enemy.disguiseBroken ? 'busted' : 'disguised'}`}
               src={getPokemonDisplaySprite(enemy, 'front', spriteStyle)}
               alt={enemy.displayName}
               data-pokemon-sprite="true"
@@ -1454,7 +1462,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               }`}
             >
               <img
-                key={`player_${activePlayer.instanceId}_${activePlayer.isDynamax ? 'dmax' : activePlayer.isMega ? 'mega' : 'base'}`}
+                key={`player_${activePlayer.instanceId}_${activePlayer.isDynamax ? 'dmax' : activePlayer.isMega ? 'mega' : activePlayer.disguiseBroken ? 'busted' : 'disguised'}`}
                 src={getPokemonDisplaySprite(activePlayer, 'back', spriteStyle)}
                 alt={activePlayer.displayName}
                 data-pokemon-sprite="true"

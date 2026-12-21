@@ -147,6 +147,8 @@ export const RaidView: React.FC<RaidViewProps> = ({
   const [floatingDamage, setFloatingDamage] = useState<{ target: 'player' | 'boss'; text: string; color: string } | null>(null);
   const [transformEvent, setTransformEvent] = useState<TransformationEvent | null>(null);
   const [playerFainting, setPlayerFainting] = useState(false);
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [resolvingTurnNumber, setResolvingTurnNumber] = useState<number | null>(null);
   const resolvingTurnRef = useRef<number | null>(null);
   const lastSeenBossActionKeyRef = useRef<string>('');
   const prevMyPkmnHpRef = useRef<number | null>(null);
@@ -283,6 +285,28 @@ export const RaidView: React.FC<RaidViewProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [raidRoom?.status, raidRoom?.id, myParticipant?.rewardsClaimed]);
 
+  // Reset local submission lock when a new players_turn begins
+  useEffect(() => {
+    if (!raidRoom || raidRoom.status !== 'battle') {
+      setIsSubmittingAction(false);
+      setResolvingTurnNumber(null);
+      return;
+    }
+    if (raidRoom.phase === 'players_turn') {
+      const aliveList = raidRoom.participantOrder
+        .map((uid) => raidRoom.participants[uid])
+        .filter((p) => p && !p.defeated);
+      const allActedNow = aliveList.length > 0 && aliveList.every((p) => Boolean(p.pendingAction));
+      if (!allActedNow && !raidRoom.participants[myUid]?.pendingAction) {
+        setIsSubmittingAction(false);
+      }
+      if (resolvingTurnNumber !== null && resolvingTurnNumber !== raidRoom.turn) {
+        setResolvingTurnNumber(null);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [raidRoom?.id, raidRoom?.status, raidRoom?.phase, raidRoom?.turn]);
+
   // Host resolves turn automatically once all alive participants submit their action
   useEffect(() => {
     if (!raidRoom || !isHost || raidRoom.status !== 'battle' || raidRoom.phase !== 'players_turn') return;
@@ -297,6 +321,7 @@ export const RaidView: React.FC<RaidViewProps> = ({
     const allActed = aliveParticipants.every((p) => Boolean(p.pendingAction));
     if (allActed) {
       resolvingTurnRef.current = raidRoom.turn;
+      setResolvingTurnNumber(raidRoom.turn);
       resolveRaidTurn(raidRoom);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -629,67 +654,79 @@ export const RaidView: React.FC<RaidViewProps> = ({
   };
 
   const handleSubmitMove = async (moveId: string) => {
-    if (!raidRoom || !myParticipant || !myActivePokemon || myParticipant.defeated || myParticipant.pendingAction) return;
+    if (!raidRoom || !myParticipant || !myActivePokemon || myParticipant.defeated || myParticipant.pendingAction || isSubmittingAction || raidRoom.phase !== 'players_turn') return;
+    setIsSubmittingAction(true);
     soundEngine.playClick();
 
-    let updatedTeam = [...myParticipant.team];
-    let currentPkmn = { ...updatedTeam[myParticipant.activeIndex] };
-    let usedMega = false;
-    let usedDynamax = false;
+    try {
+      let updatedTeam = [...myParticipant.team];
+      let currentPkmn = { ...updatedTeam[myParticipant.activeIndex] };
+      let usedMega = false;
+      let usedDynamax = false;
 
-    // Handle Mega Evolution (once per battle, cannot stack with Dynamax)
-    if (isMegaPending && !myParticipant.megaUsed && !currentPkmn.isDynamax) {
-      const availMega = getAvailableMegaEvolution(currentPkmn.pokedexId, currentPkmn.heldItem, userInventory);
-      if (availMega) {
-        currentPkmn = applyMegaEvolution(currentPkmn, availMega);
+      // Handle Mega Evolution (once per battle, cannot stack with Dynamax)
+      if (isMegaPending && !myParticipant.megaUsed && !currentPkmn.isDynamax) {
+        const availMega = getAvailableMegaEvolution(currentPkmn.pokedexId, currentPkmn.heldItem, userInventory);
+        if (availMega) {
+          currentPkmn = applyMegaEvolution(currentPkmn, availMega);
+          updatedTeam[myParticipant.activeIndex] = currentPkmn;
+          setIsMegaPending(false);
+          usedMega = true;
+          setTransformEvent({
+            type: 'mega',
+            pokemonName: currentPkmn.displayName,
+            spriteUrl: getPokemonDisplaySprite(currentPkmn, 'front', spriteStyle),
+          });
+          soundEngine.playLevelUp();
+          soundEngine.playCry(currentPkmn.pokedexId);
+          await waitMs(1250);
+          setTransformEvent(null);
+        }
+      } else if (isDynamaxPending && !myParticipant.dynamaxUsed && currentPkmn.canDynamax && !currentPkmn.isMega) {
+        currentPkmn = applyDynamax(currentPkmn);
         updatedTeam[myParticipant.activeIndex] = currentPkmn;
-        setIsMegaPending(false);
-        usedMega = true;
+        setIsDynamaxPending(false);
+        usedDynamax = true;
         setTransformEvent({
-          type: 'mega',
+          type: currentPkmn.isGigantamax ? 'gigantamax' : 'dynamax',
           pokemonName: currentPkmn.displayName,
           spriteUrl: getPokemonDisplaySprite(currentPkmn, 'front', spriteStyle),
         });
         soundEngine.playLevelUp();
         soundEngine.playCry(currentPkmn.pokedexId);
-        await waitMs(1250);
+        await waitMs(1300);
         setTransformEvent(null);
       }
-    } else if (isDynamaxPending && !myParticipant.dynamaxUsed && currentPkmn.canDynamax && !currentPkmn.isMega) {
-      currentPkmn = applyDynamax(currentPkmn);
-      updatedTeam[myParticipant.activeIndex] = currentPkmn;
-      setIsDynamaxPending(false);
-      usedDynamax = true;
-      setTransformEvent({
-        type: currentPkmn.isGigantamax ? 'gigantamax' : 'dynamax',
-        pokemonName: currentPkmn.displayName,
-        spriteUrl: getPokemonDisplaySprite(currentPkmn, 'front', spriteStyle),
-      });
-      soundEngine.playLevelUp();
-      soundEngine.playCry(currentPkmn.pokedexId);
-      await waitMs(1300);
-      setTransformEvent(null);
-    }
 
-    await updateDoc(doc(db, 'raids', raidRoom.id), {
-      [`participants.${myUid}.team`]: sanitizeData(updatedTeam),
-      ...(usedMega ? { [`participants.${myUid}.megaUsed`]: true } : {}),
-      ...(usedDynamax ? { [`participants.${myUid}.dynamaxUsed`]: true } : {}),
-      [`participants.${myUid}.pendingAction`]: { type: 'move', moveId, usedMega, usedDynamax },
-    });
+      await updateDoc(doc(db, 'raids', raidRoom.id), {
+        [`participants.${myUid}.team`]: sanitizeData(updatedTeam),
+        ...(usedMega ? { [`participants.${myUid}.megaUsed`]: true } : {}),
+        ...(usedDynamax ? { [`participants.${myUid}.dynamaxUsed`]: true } : {}),
+        [`participants.${myUid}.pendingAction`]: { type: 'move', moveId, usedMega, usedDynamax },
+      });
+    } catch (err) {
+      console.error('Failed to submit raid move:', err);
+      setIsSubmittingAction(false);
+    }
   };
 
   const handleSubmitSwitch = async (idx: number) => {
-    if (!raidRoom || !myParticipant || idx === myParticipant.activeIndex) return;
+    if (!raidRoom || !myParticipant || idx === myParticipant.activeIndex || isSubmittingAction || myParticipant.pendingAction || raidRoom.phase !== 'players_turn') return;
     const target = myParticipant.team[idx];
     if (!target || target.currentHp <= 0) return;
+    setIsSubmittingAction(true);
     soundEngine.playClick();
     setIsMegaPending(false);
     setIsDynamaxPending(false);
     setBattleMenu('moves');
-    await updateDoc(doc(db, 'raids', raidRoom.id), {
-      [`participants.${myUid}.pendingAction`]: { type: 'switch', switchIndex: idx },
-    });
+    try {
+      await updateDoc(doc(db, 'raids', raidRoom.id), {
+        [`participants.${myUid}.pendingAction`]: { type: 'switch', switchIndex: idx },
+      });
+    } catch (err) {
+      console.error('Failed to submit raid switch:', err);
+      setIsSubmittingAction(false);
+    }
   };
 
   // Authoritative turn resolver run by Host — paced step-by-step so every action can be read and felt!
@@ -1036,6 +1073,7 @@ export const RaidView: React.FC<RaidViewProps> = ({
       });
     } finally {
       resolvingTurnRef.current = null;
+      setResolvingTurnNumber(null);
     }
   };
 
@@ -2003,28 +2041,48 @@ export const RaidView: React.FC<RaidViewProps> = ({
             </div>
 
             {/* CONTROLS: BATTLE */}
-            {raidRoom.status === 'battle' && myParticipant && (
+            {raidRoom.status === 'battle' && myParticipant && (() => {
+              const aliveParticipantsNow = raidRoom.participantOrder
+                .map((uid) => raidRoom.participants[uid])
+                .filter((p) => p && !p.defeated);
+              const allAliveActedNow =
+                aliveParticipantsNow.length > 0 &&
+                aliveParticipantsNow.every((p) => Boolean(p.pendingAction));
+              const isTurnExecutingNow =
+                raidRoom.phase !== 'players_turn' ||
+                allAliveActedNow ||
+                resolvingTurnNumber === raidRoom.turn;
+              const isWaitingOthers = !isTurnExecutingNow && (isSubmittingAction || Boolean(myParticipant.pendingAction));
+
+              return (
               <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3 space-y-2.5">
                 {myParticipant.defeated ? (
                   <div className="text-center text-xs text-rose-300 font-bold py-3">
                     Todos os seus Pokémon desmaiaram! Torça pelo seu grupo derrotar o chefe para garantir sua recompensa e captura!
                   </div>
-                ) : raidRoom.phase !== 'players_turn' ? (
+                ) : isTurnExecutingNow ? (
                   <div className="flex items-center justify-center gap-2 py-4 px-3">
                     <RefreshCw className="w-4 h-4 animate-spin text-fuchsia-400" />
                     <span className="text-xs sm:text-sm font-black text-fuchsia-200">
                       Executando turno... Acompanhe os ataques!
                     </span>
                   </div>
-                ) : myParticipant.pendingAction ? (
+                ) : isWaitingOthers ? (
                   <div className="flex items-center justify-between gap-3 py-2 px-2">
                     <span className="text-xs font-bold text-emerald-300 flex items-center gap-2">
                       <RefreshCw className="w-4 h-4 animate-spin" />
-                      Ação registrada! Aguardando os outros treinadores...
+                      {isSubmittingAction && !myParticipant.pendingAction
+                        ? 'Registrando sua ação...'
+                        : 'Ação registrada! Aguardando os outros treinadores...'}
                     </span>
-                    {isHost && (
+                    {isHost && myParticipant.pendingAction && (
                       <button
-                        onClick={() => resolveRaidTurn(raidRoom)}
+                        onClick={() => {
+                          if (resolvingTurnRef.current === raidRoom.turn) return;
+                          resolvingTurnRef.current = raidRoom.turn;
+                          setResolvingTurnNumber(raidRoom.turn);
+                          resolveRaidTurn(raidRoom);
+                        }}
                         className="px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-black shrink-0"
                       >
                         Executar Turno Agora
@@ -2145,7 +2203,8 @@ export const RaidView: React.FC<RaidViewProps> = ({
                   </>
                 )}
               </div>
-            )}
+              );
+            })()}
 
             {/* CONTROLS: CAPTURE PHASE */}
             {raidRoom.status === 'capture' && (
