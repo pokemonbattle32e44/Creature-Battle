@@ -1451,13 +1451,23 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                           : 'bg-slate-950 hover:bg-slate-800 border-slate-800 active:scale-95'
                       }`}
                     >
-                      <img
-                        src={pkmn.sprites.front}
-                        alt={pkmn.displayName}
-                        data-pokemon-sprite="true"
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 object-contain"
-                      />
+                      <div className="relative flex items-center justify-center w-10 h-10 shrink-0">
+                        <img
+                          src={getPokemonDisplaySprite(pkmn, 'front', spriteStyle)}
+                          alt={pkmn.displayName}
+                          data-pokemon-sprite="true"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget as HTMLImageElement;
+                            const fb = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                            if (fb && target.src !== fb) target.src = fb;
+                          }}
+                          className="w-10 h-10 object-contain relative z-10"
+                        />
+                        {shouldShowSurfboardOverlay(pkmn, spriteStyle) && (
+                          <SurfboardUnderlay className="w-10 h-2.5 absolute bottom-0 z-0" />
+                        )}
+                      </div>
                       <div className="overflow-hidden">
                         <p className="text-xs font-bold text-white truncate">{pkmn.displayName}</p>
                         <p className="text-[10px] text-slate-400 font-mono">

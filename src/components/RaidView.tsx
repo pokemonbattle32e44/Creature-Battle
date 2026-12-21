@@ -1824,13 +1824,23 @@ export const RaidView: React.FC<RaidViewProps> = ({
                         <span className="truncate">{p.nickname}</span>
                       </div>
                       {lead && (
-                        <img
-                          src={lead.sprites.front}
-                          alt={lead.displayName}
-                          data-pokemon-sprite="true"
-                          referrerPolicy="no-referrer"
-                          className="w-11 h-11 object-contain"
-                        />
+                        <div className="relative flex items-center justify-center w-11 h-11">
+                          <img
+                            src={getPokemonDisplaySprite(lead, 'front', spriteStyle)}
+                            alt={lead.displayName}
+                            data-pokemon-sprite="true"
+                            referrerPolicy="no-referrer"
+                            onError={(e) => {
+                              const target = e.currentTarget as HTMLImageElement;
+                              const fb = getPokemonFallbackSprite(lead, 'front', spriteStyle);
+                              if (fb && target.src !== fb) target.src = fb;
+                            }}
+                            className="w-11 h-11 object-contain relative z-10"
+                          />
+                          {shouldShowSurfboardOverlay(lead, spriteStyle) && (
+                            <SurfboardUnderlay className="w-11 h-3 absolute bottom-0 z-0" />
+                          )}
+                        </div>
                       )}
                       <span className={`text-[9px] font-black uppercase ${p.ready ? 'text-emerald-400' : 'text-slate-500'}`}>
                         {p.ready ? 'Pronto ✓' : 'Preparando...'}
@@ -2195,7 +2205,23 @@ export const RaidView: React.FC<RaidViewProps> = ({
                             onClick={() => handleSubmitSwitch(idx)}
                             className="p-2 rounded-xl bg-slate-950 border border-slate-800 hover:border-indigo-500 disabled:opacity-40 flex items-center gap-2 text-left"
                           >
-                            <img src={pk.sprites.front} alt={pk.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" className="w-9 h-9 object-contain" />
+                            <div className="relative flex items-center justify-center w-9 h-9 shrink-0">
+                              <img
+                                src={getPokemonDisplaySprite(pk, 'front', spriteStyle)}
+                                alt={pk.displayName}
+                                data-pokemon-sprite="true"
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const target = e.currentTarget as HTMLImageElement;
+                                  const fb = getPokemonFallbackSprite(pk, 'front', spriteStyle);
+                                  if (fb && target.src !== fb) target.src = fb;
+                                }}
+                                className="w-9 h-9 object-contain relative z-10"
+                              />
+                              {shouldShowSurfboardOverlay(pk, spriteStyle) && (
+                                <SurfboardUnderlay className="w-9 h-2.5 absolute bottom-0 z-0" />
+                              )}
+                            </div>
                             <div>
                               <div className="text-xs font-bold text-white">{pk.displayName}</div>
                               <div className="text-[10px] font-mono text-slate-400">{pk.currentHp}/{pk.maxHp} HP</div>

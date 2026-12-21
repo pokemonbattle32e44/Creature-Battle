@@ -7,6 +7,8 @@ import { STARTERS_AND_POKEMON_DATABASE } from '../data/startersAndPokemon';
 import { calculateStat } from '../utils/pokemonCalc';
 import { getLevelUpMovesForRange } from '../utils/apiFetcher';
 import { soundEngine } from '../utils/soundEngine';
+import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite, shouldShowSurfboardOverlay } from '../utils/spriteStyle';
+import { SurfboardUnderlay } from './SurfboardUnderlay';
 
 interface BagViewProps {
   playerTeam: PokemonInstance[];
@@ -29,6 +31,7 @@ export const BagView: React.FC<BagViewProps> = ({
   onToggleIncense,
   onBack,
 }) => {
+  const { spriteStyle } = useSpriteStyle();
   const [selectedItem, setSelectedItem] = useState<Item | null>(null);
   const [selectedPokemonIndex, setSelectedPokemonIndex] = useState<number | null>(0);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -566,14 +569,24 @@ export const BagView: React.FC<BagViewProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
-                    <img
-                      src={pkmn.sprites.front}
-                      alt={pkmn.displayName}
-                      data-pokemon-sprite="true"
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 sm:w-10 sm:h-10 object-contain shrink-0"
-                    />
+                    <div className="relative flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 shrink-0">
+                      <img
+                        src={getPokemonDisplaySprite(pkmn, 'front', spriteStyle)}
+                        alt={pkmn.displayName}
+                        data-pokemon-sprite="true"
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget as HTMLImageElement;
+                          const fb = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                          if (fb && target.src !== fb) target.src = fb;
+                        }}
+                        className="w-8 h-8 sm:w-10 sm:h-10 object-contain relative z-10"
+                      />
+                      {shouldShowSurfboardOverlay(pkmn, spriteStyle) && (
+                        <SurfboardUnderlay className="w-8 sm:w-10 h-2.5 absolute bottom-0 z-0" />
+                      )}
+                    </div>
                     <div className="text-left min-w-0">
                       <div className="font-bold text-[10px] sm:text-xs text-white capitalize flex items-center gap-1 flex-wrap leading-tight">
                         <span className="truncate">{pkmn.isShiny ? `✨ ${pkmn.displayName}` : pkmn.displayName}</span>

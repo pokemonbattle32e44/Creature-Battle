@@ -441,14 +441,24 @@ export const TeamView: React.FC<TeamViewProps> = ({
           className="fixed z-[90] pointer-events-none -translate-x-1/2 -translate-y-1/2 flex items-center gap-2 px-3 py-2 rounded-2xl bg-slate-900/95 border-2 border-indigo-400 shadow-2xl shadow-indigo-950/80"
           style={{ left: dragPos.x, top: dragPos.y }}
         >
-          <img
-            src={dragging.pokemon.sprites?.front || ''}
-            alt={dragging.pokemon.displayName}
-            data-pokemon-sprite="true"
-            referrerPolicy="no-referrer"
-            style={getPokemonSpriteStyle(dragging.pokemon)}
-            className="w-11 h-11 object-contain"
-          />
+          <div className="relative flex items-center justify-center w-11 h-11 shrink-0">
+            <img
+              src={getPokemonDisplaySprite(dragging.pokemon, 'front', spriteStyle)}
+              alt={dragging.pokemon.displayName}
+              data-pokemon-sprite="true"
+              referrerPolicy="no-referrer"
+              onError={(e) => {
+                const target = e.currentTarget as HTMLImageElement;
+                const fb = getPokemonFallbackSprite(dragging.pokemon, 'front', spriteStyle);
+                if (fb && target.src !== fb) target.src = fb;
+              }}
+              style={getPokemonSpriteStyle(dragging.pokemon)}
+              className="w-11 h-11 object-contain relative z-10"
+            />
+            {shouldShowSurfboardOverlay(dragging.pokemon, spriteStyle) && (
+              <SurfboardUnderlay className="w-11 h-3 absolute bottom-0 z-0" />
+            )}
+          </div>
           <div>
             <div className="text-xs font-black text-white capitalize leading-tight">
               {dragging.pokemon.displayName}
@@ -595,15 +605,25 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     >
                       <GripVertical className="w-4 h-4" />
                     </div>
-                    <img
-                      src={pkmn.sprites?.front || ''}
-                      alt={pkmn.displayName}
-                      data-pokemon-sprite="true"
-                      draggable={false}
-                      referrerPolicy="no-referrer"
-                      style={getPokemonSpriteStyle(pkmn)}
-                      className="w-11 h-11 object-contain shrink-0 pointer-events-none"
-                    />
+                    <div className="relative flex items-center justify-center w-11 h-11 shrink-0">
+                      <img
+                        src={getPokemonDisplaySprite(pkmn, 'front', spriteStyle)}
+                        alt={pkmn.displayName}
+                        data-pokemon-sprite="true"
+                        draggable={false}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget as HTMLImageElement;
+                          const fb = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                          if (fb && target.src !== fb) target.src = fb;
+                        }}
+                        style={getPokemonSpriteStyle(pkmn)}
+                        className="w-11 h-11 object-contain relative z-10 pointer-events-none"
+                      />
+                      {shouldShowSurfboardOverlay(pkmn, spriteStyle) && (
+                        <SurfboardUnderlay className="w-11 h-3 absolute bottom-0 z-0" />
+                      )}
+                    </div>
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-bold text-xs sm:text-sm text-white capitalize truncate">
@@ -753,15 +773,25 @@ export const TeamView: React.FC<TeamViewProps> = ({
                         : 'bg-slate-900 border-slate-800 hover:border-slate-700'
                     } ${isDraggingThis ? 'opacity-35 scale-95' : ''}`}
                   >
-                    <img
-                      src={pkmn.sprites?.front || ''}
-                      alt={pkmn.displayName}
-                      draggable={false}
-                      data-pokemon-sprite="true"
-                      referrerPolicy="no-referrer"
-                      style={getPokemonSpriteStyle(pkmn)}
-                      className="w-10 h-10 object-contain pointer-events-none"
-                    />
+                    <div className="relative flex items-center justify-center w-10 h-10">
+                      <img
+                        src={getPokemonDisplaySprite(pkmn, 'front', spriteStyle)}
+                        alt={pkmn.displayName}
+                        draggable={false}
+                        data-pokemon-sprite="true"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget as HTMLImageElement;
+                          const fb = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                          if (fb && target.src !== fb) target.src = fb;
+                        }}
+                        style={getPokemonSpriteStyle(pkmn)}
+                        className="w-10 h-10 object-contain relative z-10 pointer-events-none"
+                      />
+                      {shouldShowSurfboardOverlay(pkmn, spriteStyle) && (
+                        <SurfboardUnderlay className="w-10 h-2.5 absolute bottom-0 z-0" />
+                      )}
+                    </div>
                     <span className="text-[10px] font-bold text-white truncate w-full text-center capitalize">
                       {pkmn.displayName}
                     </span>

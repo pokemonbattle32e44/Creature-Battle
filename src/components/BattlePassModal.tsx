@@ -381,7 +381,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
-                Acumule <span className="text-amber-300 font-bold">XP de Batalha</span> para encontros com Pikachu, recompensas bobas e no final um encontro especial com o <span className="text-cyan-300 font-bold">Pikachu Surfista</span> (com o ataque <strong className="text-cyan-200">Surf</strong>)!
+                Acumule <span className="text-amber-300 font-bold">XP de Batalha</span> para encontros com Pikachu, recompensas bobas e no final um encontro especial com o <span className="text-cyan-300 font-bold">Pikachu Surfista</span>!
               </p>
             </div>
           </div>
@@ -547,11 +547,6 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                             SHINY
                           </span>
                         )}
-                        {pkmn.isSurfingPikachu && (
-                          <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 bg-cyan-500 text-slate-950 text-[8px] font-black px-1.5 py-0.5 rounded-full shadow whitespace-nowrap z-20">
-                            SURF
-                          </span>
-                        )}
                       </div>
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
@@ -568,7 +563,7 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                         <div className="text-[11px] text-slate-400 mt-0.5">
                           HP: <span className="text-slate-200 font-bold">{pkmn.maxHp ?? pkmn.calculatedStats?.hp ?? 0}</span> •{' '}
                           {pkmn.isSurfingPikachu
-                            ? 'Edição especial! Já sabe o ataque Surf e pode ser capturado!'
+                            ? 'Edição especial — pronto para batalha e captura.'
                             : pkmn.isShiny
                             ? '✨ Variante Shiny raríssima!'
                             : 'Pronto para batalha e captura.'}
@@ -697,12 +692,6 @@ export const BattlePassModal: React.FC<BattlePassModalProps> = ({
                         <span className="text-[10px] text-amber-300 font-semibold">
                           ({formatShinyChance(tier.encounterShinyChance ?? 0.005)})
                         </span>
-                      </div>
-                    )}
-                    {isFinalTier && (
-                      <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-950/60 border border-cyan-400/45 text-[11px] text-cyan-200 font-bold">
-                        <Waves className="w-3.5 h-3.5 text-cyan-300" />
-                        <span>Aprende Surf!</span>
                       </div>
                     )}
 

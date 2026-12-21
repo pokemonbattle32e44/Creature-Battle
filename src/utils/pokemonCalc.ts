@@ -421,7 +421,23 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
   }
 
   const officialName = id >= 1 && id <= 1025 ? ALL_POKEMON_NAMES[id] : undefined;
-  const rawDisplayName = typeof pkmn.displayName === 'string' ? pkmn.displayName.trim() : '';
+  const rawDisplayName = typeof pkmn.displayName === 'string'
+    ? pkmn.displayName.replace(/\s*\(movimento\s+especial:\s*surf\)/gi, '').trim()
+    : '';
+  const isSurfingPikachu = Boolean(
+    id === 25 &&
+      (pkmn.isSurfingPikachu ||
+        /surfista/i.test(rawDisplayName) ||
+        sprites?.front?.includes('G35f5CMY') ||
+        sprites?.back?.includes('RCJcR52M'))
+  );
+  if (isSurfingPikachu) {
+    sprites = {
+      ...sprites,
+      front: 'https://i.postimg.cc/G35f5CMY/25-(3).gif',
+      back: 'https://i.postimg.cc/RCJcR52M/25-(5).gif',
+    };
+  }
   const isPlaceholderName = !rawDisplayName || /^pok[eé]mon\s*#\d+$/i.test(rawDisplayName);
   const resolvedDisplayName = isMimikyu
     ? 'Mimikyu'
@@ -495,7 +511,7 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     dynamaxTurnsLeft: pkmn.dynamaxTurnsLeft,
     originalHpBeforeDynamax: pkmn.originalHpBeforeDynamax,
     heldItem: pkmn.heldItem,
-    ...(pkmn.isSurfingPikachu ? { isSurfingPikachu: true } : {}),
+    ...(isSurfingPikachu ? { isSurfingPikachu: true } : {}),
     ...(isMimikyu ? { disguiseBroken: false } : typeof pkmn.disguiseBroken === 'boolean' ? { disguiseBroken: pkmn.disguiseBroken } : {}),
   };
 }

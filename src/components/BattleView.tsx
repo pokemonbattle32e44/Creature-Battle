@@ -1890,7 +1890,23 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         : 'bg-slate-800 border-slate-700 hover:border-indigo-500 active:scale-95'
                     }`}
                   >
-                    <img src={pkmn.sprites.front} alt={pkmn.displayName} data-pokemon-sprite="true" referrerPolicy="no-referrer" className="w-10 h-10 object-contain" />
+                    <div className="relative flex items-center justify-center w-10 h-10 shrink-0">
+                      <img
+                        src={getPokemonDisplaySprite(pkmn, 'front', spriteStyle)}
+                        alt={pkmn.displayName}
+                        data-pokemon-sprite="true"
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const target = e.currentTarget as HTMLImageElement;
+                          const fb = getPokemonFallbackSprite(pkmn, 'front', spriteStyle);
+                          if (fb && target.src !== fb) target.src = fb;
+                        }}
+                        className="w-10 h-10 object-contain relative z-10"
+                      />
+                      {shouldShowSurfboardOverlay(pkmn, spriteStyle) && (
+                        <SurfboardUnderlay className="w-10 h-2.5 absolute bottom-0 z-0" />
+                      )}
+                    </div>
                     <div>
                       <div className="text-xs font-bold text-white capitalize">{pkmn.displayName}</div>
                       <div className="text-[10px] font-mono text-slate-400">
