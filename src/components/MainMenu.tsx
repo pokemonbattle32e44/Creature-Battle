@@ -145,10 +145,10 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                 soundEngine.playClick();
                 onOpenBattlePass();
               }}
-              className="p-2.5 bg-gradient-to-r from-yellow-500/20 to-amber-500/20 hover:from-yellow-500/30 hover:to-amber-500/30 text-yellow-300 rounded-xl border border-yellow-500/50 transition-all active:scale-95 flex items-center gap-1.5 text-xs font-black shadow-md shadow-yellow-500/10"
-              title="Passe de Batalha: Edição Pikachu"
+              className="p-2.5 bg-gradient-to-r from-purple-500/20 to-rose-500/20 hover:from-purple-500/30 hover:to-rose-500/30 text-fuchsia-200 rounded-xl border border-purple-500/50 transition-all active:scale-95 flex items-center gap-1.5 text-xs font-black shadow-md shadow-purple-500/15"
+              title="Passe de Batalha: Edição Sableye (Temporada 1)"
             >
-              <Zap className="w-4 h-4 fill-current text-yellow-400" />
+              <Gem className="w-4 h-4 text-rose-400" />
               <span>Passe</span>
             </button>
           )}
@@ -256,7 +256,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
           <div className="w-full flex justify-between items-center border-b border-slate-800/80 pb-3 mb-2">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-mono font-bold text-slate-400 bg-slate-800 px-2 py-0.5 rounded-md">
-                {formatPokedexId(leadPokemon.pokedexId, leadPokemon.name)}
+                {formatPokedexId(leadPokemon.pokedexId)}
               </span>
               <h2 className="text-xl sm:text-2xl font-black text-white capitalize tracking-wide flex items-center gap-1.5">
                 {leadPokemon.displayName}
@@ -311,11 +311,7 @@ export const MainMenu: React.FC<MainMenuProps> = ({
                   target.src = fallback;
                 }
               }}
-              className={`w-48 h-48 sm:w-56 sm:h-56 object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300 ${
-                leadPokemon.pokedexId === 0 || leadPokemon.name.toLowerCase() === 'missingno' ? 'missingno-pixel-glitch' : ''
-              } ${
-                leadPokemon.pokedexId === 666 || leadPokemon.name.toLowerCase() === 'ghost' ? 'ghost-aura' : ''
-              }`}
+              className="w-48 h-48 sm:w-56 sm:h-56 object-contain relative z-10 drop-shadow-[0_15px_25px_rgba(0,0,0,0.6)] group-hover:scale-105 transition-transform duration-300"
             />
           </div>
 

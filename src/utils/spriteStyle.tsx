@@ -1,4 +1,5 @@
 import React, { createContext, useContext } from 'react';
+import { MEGA_EVOLUTIONS } from '../data/megaEvolutions';
 
 export type SpriteStyle = 'modern' | 'pixel';
 
@@ -29,8 +30,10 @@ type SpriteCarrier = {
   id?: number;
   pokedexId?: number;
   name?: string;
+  heldItem?: string;
   isShiny?: boolean;
   isMega?: boolean;
+  preferMegaForm?: boolean;
   isDynamax?: boolean;
   isGigantamax?: boolean;
   sprites?: {
@@ -52,11 +55,18 @@ function getPokemonId(pokemon?: SpriteCarrier | null): number | null {
   return null;
 }
 
-function isSpecialBoss(pokemon?: SpriteCarrier | null): boolean {
-  if (!pokemon) return false;
-  const id = getPokemonId(pokemon);
-  const name = (pokemon.name || '').toLowerCase();
-  return id === 0 || id === 9999 || name === 'missingno' || name === 'ghost';
+function getPreferredMegaFormNum(pokemon?: SpriteCarrier | null): string | null {
+  if (!pokemon || pokemon.isMega || pokemon.isDynamax || !pokemon.preferMegaForm || !pokemon.heldItem) {
+    return null;
+  }
+  const baseId = getPokemonId(pokemon);
+  if (!baseId) return null;
+  const mega = Object.values(MEGA_EVOLUTIONS).find(
+    (m) => m.baseSpeciesId === baseId && m.requiredMegaStone === pokemon.heldItem
+  );
+  if (!mega) return null;
+  const match = mega.sprites.front.match(/\/(\d+)\.(?:gif|png)(?:\?.*)?$/i);
+  return match ? match[1] : null;
 }
 
 function extractShowdownFormId(url?: string): number | null {
@@ -83,15 +93,19 @@ export function getPokemonFallbackSprite(
 ): string {
   if (!pokemon || !pokemon.sprites) return '';
   const { sprites } = pokemon;
-  if (spriteStyle === 'modern') {
-    return (slot === 'back' ? sprites.back || sprites.front : sprites.front) || sprites.artwork || '';
-  }
-
   const isBack = slot === 'back';
   const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
 
-  if (isSpecialBoss(pokemon)) {
-    return (isBack ? sprites.back : sprites.front) || sprites.front || '';
+  const preferredMegaNum = getPreferredMegaFormNum(pokemon);
+  if (preferredMegaNum) {
+    if (spriteStyle === 'pixel') {
+      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${preferredMegaNum}.png`;
+    }
+    return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${preferredMegaNum}.png`;
+  }
+
+  if (spriteStyle === 'modern') {
+    return (isBack ? sprites.back || sprites.front : sprites.front) || sprites.artwork || '';
   }
 
   const frontFormId = extractShowdownFormId(sprites.front) || extractShowdownFormId(sprites.animatedFront);
@@ -118,6 +132,21 @@ export function getPokemonDisplaySprite(
 ): string {
   if (!pokemon || !pokemon.sprites) return '';
   const { sprites } = pokemon;
+  const isBack = slot === 'back';
+  const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
+
+  // Show Mega Evolution sprite outside battle when player selected "Forma Mega"
+  const preferredMegaNum = getPreferredMegaFormNum(pokemon);
+  if (preferredMegaNum) {
+    const shinyPath = isShiny ? 'shiny/' : '';
+    if (spriteStyle === 'pixel') {
+      return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${shinyPath}${preferredMegaNum}.png`;
+    }
+    if (slot === 'artwork') {
+      return `${POKEAPI_SPRITE_BASE}/other/official-artwork/${shinyPath}${preferredMegaNum}.png`;
+    }
+    return `${POKEAPI_SPRITE_BASE}/other/showdown/${isBack ? 'back/' : ''}${shinyPath}${preferredMegaNum}.gif`;
+  }
 
   if (spriteStyle === 'modern') {
     if (slot === 'artwork') {
@@ -130,17 +159,6 @@ export function getPokemonDisplaySprite(
   }
 
   // Pixel (Retro) mode
-  const isBack = slot === 'back';
-  const isShiny = Boolean(pokemon.isShiny || sprites.front?.includes('/shiny/'));
-
-  if (isSpecialBoss(pokemon)) {
-    if (isBack) {
-      return sprites.back || sprites.front || '';
-    }
-    return sprites.front || sprites.artwork || '';
-  }
-
-  // Preserve Mega / Gigantamax / alternate form IDs when sprites come from Showdown URLs
   const formId =
     extractShowdownFormId(isBack ? sprites.animatedBack || sprites.back : sprites.animatedFront || sprites.front) ||
     extractShowdownFormId(sprites.front);
@@ -160,21 +178,15 @@ export function getPokemonDisplaySprite(
 
   const id = getPokemonId(pokemon);
   if (id && id > 0) {
-    // Detail/artwork views use crisp pixel PNG instead of official artwork
     if (slot === 'artwork') {
       return `${POKEAPI_SPRITE_BASE}/${isShiny ? 'shiny/' : ''}${id}.png`;
     }
-
-    // Gen 1–5 (#1–#649) support classic animated Black/White pixel sprites
     if (id <= 649) {
       return `${POKEAPI_SPRITE_BASE}/versions/generation-v/black-white/animated/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${id}.gif`;
     }
-
-    // Gen 6–9 (#650–#1025) use crisp static pixel PNGs
     return `${POKEAPI_SPRITE_BASE}/${isBack ? 'back/' : ''}${isShiny ? 'shiny/' : ''}${id}.png`;
   }
 
-  // Generic fallback: rewrite Showdown GIF if present, else use front sprite
   const candidate = (isBack ? sprites.back || sprites.front : sprites.front) || '';
   return rewriteShowdownToPixelPng(candidate, isBack, isShiny);
 }

@@ -34,7 +34,13 @@ import {
   RaidLockedRoll,
   formatPokedexId,
 } from './types/pokemon';
-import { createPokemonInstance, normalizePokemonInstance, ensureUniquePokemonInstances } from './utils/pokemonCalc';
+import {
+  createPokemonInstance,
+  normalizePokemonInstance,
+  ensureUniquePokemonInstances,
+  stripRemovedPokemon,
+  stripRemovedDexIds,
+} from './utils/pokemonCalc';
 import { generateWildEncounter } from './utils/encounterGenerator';
 import { fetchPokemonData } from './utils/apiFetcher';
 import { STARTERS_AND_POKEMON_DATABASE } from './data/startersAndPokemon';
@@ -49,9 +55,13 @@ import {
   subscribeToEvents,
   subscribeToBroadcastEncounter,
   updateUserPresence,
+  deleteUserPresence,
+  maybeRunAutoFirestoreCleanup,
   subscribeMissions,
   subscribeRaidConfig,
   saveUserRaidState,
+  fetchBattlePassVersion,
+  DEFAULT_BATTLE_PASS_VERSION,
   UserCloudData,
 } from './utils/firebase';
 
@@ -123,6 +133,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   // Battle Pass & Missions State
+  const [battlePassVersion, setBattlePassVersion] = useState<string>(DEFAULT_BATTLE_PASS_VERSION);
   const [battlePassXp, setBattlePassXp] = useState<number>(0);
   const [claimedBattlePassTiers, setClaimedBattlePassTiers] = useState<number[]>([]);
   const [pendingBattlePassEncounters, setPendingBattlePassEncounters] = useState<PokemonInstance[]>([]);
@@ -149,30 +160,96 @@ export default function App() {
         const adminStatus = checkIsAdmin(user.email);
         setIsAdmin(adminStatus);
 
-        const profile = await getUserCloudData(user.uid);
+        const [profile, activePassVersion] = await Promise.all([
+          getUserCloudData(user.uid),
+          fetchBattlePassVersion(),
+        ]);
+        setBattlePassVersion(activePassVersion);
+
         if (profile) {
-          const safeProfile = {
+          const isPassOutdated = profile.battlePassVersion !== activePassVersion;
+          const nextBpXp = isPassOutdated ? 0 : typeof profile.battlePassXp === 'number' ? profile.battlePassXp : 0;
+          const nextClaimed = isPassOutdated
+            ? []
+            : Array.isArray(profile.claimedBattlePassTiers)
+            ? profile.claimedBattlePassTiers
+            : [];
+          const cleanTeamRes = stripRemovedPokemon(ensureUniquePokemonInstances(profile.team || []));
+          const cleanBoxRes = stripRemovedPokemon(ensureUniquePokemonInstances(profile.pcBox || []));
+          const rawPending = isPassOutdated
+            ? []
+            : Array.isArray(profile.pendingBattlePassEncounters)
+            ? profile.pendingBattlePassEncounters
+            : [];
+          const cleanPendingRes = stripRemovedPokemon(rawPending);
+          const cleanSeenRes = stripRemovedDexIds(profile.pokedexSeen || []);
+          const cleanCaughtRes = stripRemovedDexIds(profile.pokedexCaught || []);
+          const removedAnySpecial =
+            cleanTeamRes.removedCount +
+              cleanBoxRes.removedCount +
+              cleanPendingRes.removedCount +
+              cleanSeenRes.removedCount +
+              cleanCaughtRes.removedCount >
+            0;
+
+          const safeProfile: UserCloudData = {
             ...profile,
-            team: ensureUniquePokemonInstances(profile.team || []),
-            pcBox: ensureUniquePokemonInstances(profile.pcBox || []),
+            team: cleanTeamRes.cleaned,
+            pcBox: cleanBoxRes.cleaned,
+            pokedexSeen: cleanSeenRes.cleaned,
+            pokedexCaught: cleanCaughtRes.cleaned,
+            pokedexCount: cleanCaughtRes.cleaned.length,
+            battlePassVersion: activePassVersion,
+            battlePassXp: nextBpXp,
+            claimedBattlePassTiers: nextClaimed,
+            pendingBattlePassEncounters: cleanPendingRes.cleaned,
           };
+
           setUserCloudProfile(safeProfile);
           if (safeProfile.team.length > 0) setPlayerTeam(safeProfile.team);
           setPcBox(safeProfile.pcBox);
           if (safeProfile.inventory && Object.keys(safeProfile.inventory).length > 0) {
             setUserInventory(safeProfile.inventory);
           }
-          if (Array.isArray(safeProfile.claimedBattlePassTiers)) {
-            setClaimedBattlePassTiers(safeProfile.claimedBattlePassTiers);
-          }
-          if (Array.isArray(safeProfile.pendingBattlePassEncounters)) {
-            setPendingBattlePassEncounters(safeProfile.pendingBattlePassEncounters);
-          }
+          setBattlePassXp(nextBpXp);
+          setClaimedBattlePassTiers(nextClaimed);
+          setPendingBattlePassEncounters(cleanPendingRes.cleaned);
+          setPokedexSeen(cleanSeenRes.cleaned);
+          setPokedexCaught(cleanCaughtRes.cleaned);
           if (safeProfile.raidCooldownUntil) {
             setRaidCooldownUntil((prev) => Math.max(prev, safeProfile.raidCooldownUntil || 0));
           }
           if (safeProfile.lockedRaidRoll !== undefined) {
             setLockedRaidRoll(safeProfile.lockedRaidRoll || null);
+          }
+
+          if (isPassOutdated || removedAnySpecial) {
+            try {
+              await syncUserToCloud(safeProfile);
+            } catch {
+              // ignore sync failure
+            }
+            try {
+              const savedRaw = localStorage.getItem(SAVE_KEY);
+              if (savedRaw) {
+                const parsedSave: UserSaveData = JSON.parse(savedRaw);
+                parsedSave.party = safeProfile.team;
+                parsedSave.pcBox = safeProfile.pcBox;
+                parsedSave.pokedexSeen = safeProfile.pokedexSeen;
+                parsedSave.pokedexCaught = safeProfile.pokedexCaught;
+                parsedSave.battlePassVersion = activePassVersion;
+                if (isPassOutdated) {
+                  parsedSave.battlePassXp = 0;
+                  parsedSave.claimedBattlePassTiers = [];
+                  parsedSave.pendingBattlePassEncounters = [];
+                } else {
+                  parsedSave.pendingBattlePassEncounters = cleanPendingRes.cleaned;
+                }
+                localStorage.setItem(SAVE_KEY, JSON.stringify(parsedSave));
+              }
+            } catch {
+              // ignore localStorage failure
+            }
           }
         } else {
           // Initialize user profile in Firestore
@@ -192,6 +269,10 @@ export default function App() {
             losses: 0,
             elo: 1000,
             winStreak: 0,
+            battlePassVersion: activePassVersion,
+            battlePassXp: 0,
+            claimedBattlePassTiers: [],
+            pendingBattlePassEncounters: [],
             isAdmin: adminStatus,
             createdAt: new Date().toISOString(),
             lastLogin: new Date().toISOString(),
@@ -208,9 +289,10 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Sync state changes to cloud whenever player team or stats change
+  // Sync state changes to cloud whenever player team or stats change (debounced to cut write quota)
   useEffect(() => {
-    if (currentUser && userCloudProfile) {
+    if (!currentUser || !userCloudProfile) return;
+    const timer = setTimeout(() => {
       const updatedProfile: UserCloudData = {
         ...userCloudProfile,
         money: pokedollars,
@@ -222,8 +304,19 @@ export default function App() {
       };
       setUserCloudProfile(updatedProfile);
       syncUserToCloud(updatedProfile);
-    }
+    }, 1500);
+    return () => clearTimeout(timer);
   }, [playerTeam, pokedollars, battlesWon, pokedexCaught.length]);
+
+  // Automatic background Firebase sweeper (runs globally at most once every 30 min across all players)
+  useEffect(() => {
+    if (!currentUser) return;
+    maybeRunAutoFirestoreCleanup().catch(() => {});
+    const interval = setInterval(() => {
+      maybeRunAutoFirestoreCleanup().catch(() => {});
+    }, 30 * 60 * 1000);
+    return () => clearInterval(interval);
+  }, [currentUser]);
 
   // Active incense countdown timer tick (decrements remaining seconds)
   useEffect(() => {
@@ -263,24 +356,30 @@ export default function App() {
     }
   }, [spriteStyle]);
 
-  // Online Presence Heartbeat (Every 30s)
+  // Online Presence Heartbeat (Every 90s to minimize Firestore writes; cleans up on exit)
   useEffect(() => {
     if (!currentUser && !userCloudProfile) return;
     const uid = userCloudProfile?.uid || currentUser?.uid;
     const nickname = userCloudProfile?.nickname || currentUser?.displayName || 'Treinador';
     const email = userCloudProfile?.email || currentUser?.email;
 
-    if (uid) {
-      updateUserPresence({ uid, nickname, email });
-    }
+    if (!uid) return;
+    updateUserPresence({ uid, nickname, email });
 
     const interval = setInterval(() => {
-      if (uid) {
-        updateUserPresence({ uid, nickname, email });
-      }
-    }, 30000);
+      updateUserPresence({ uid, nickname, email });
+    }, 90000);
 
-    return () => clearInterval(interval);
+    const handlePageHide = () => {
+      deleteUserPresence(uid);
+    };
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('pagehide', handlePageHide);
+      deleteUserPresence(uid);
+    };
   }, [currentUser, userCloudProfile?.uid, userCloudProfile?.nickname]);
 
   // Subscribe to Live Game Events, Broadcast Encounters, and Missions
@@ -312,32 +411,56 @@ export default function App() {
       if (saved) {
         const parsed: UserSaveData = JSON.parse(saved);
         if (parsed.party && parsed.party.length > 0) {
-          setPlayerTeam(ensureUniquePokemonInstances(parsed.party));
-          if (parsed.pcBox) setPcBox(ensureUniquePokemonInstances(parsed.pcBox));
+          const cleanParty = stripRemovedPokemon(ensureUniquePokemonInstances(parsed.party));
+          const cleanBox = stripRemovedPokemon(ensureUniquePokemonInstances(parsed.pcBox || []));
+          setPlayerTeam(cleanParty.cleaned);
+          setPcBox(cleanBox.cleaned);
+          parsed.party = cleanParty.cleaned;
+          parsed.pcBox = cleanBox.cleaned;
           setPokedollars(parsed.pokedollars || 1000);
           setUserInventory(parsed.inventory || { poke_ball: 5, potion: 3 });
           setActiveIncense(parsed.activeIncense || null);
           setIncenseTimers(parsed.incenseTimers || {});
           setBattlesWon(parsed.battlesWon || 0);
-          setPokemonCaught(parsed.pokemonCaught || parsed.party.length);
+          setPokemonCaught(parsed.pokemonCaught || cleanParty.cleaned.length);
           if (parsed.currentBiome) setCurrentBiome(parsed.currentBiome);
           if (typeof parsed.battleCountInBiome === 'number') setBattleCountInBiome(parsed.battleCountInBiome);
           if (typeof parsed.battlesPerRotation === 'number') setBattlesPerRotation(parsed.battlesPerRotation);
           else setBattlesPerRotation(25);
           if (typeof parsed.teraOrbCharged === 'boolean') setTeraOrbCharged(parsed.teraOrbCharged);
 
-          if (typeof parsed.battlePassXp === 'number') setBattlePassXp(parsed.battlePassXp);
-          if (Array.isArray(parsed.claimedBattlePassTiers)) setClaimedBattlePassTiers(parsed.claimedBattlePassTiers);
-          if (Array.isArray(parsed.pendingBattlePassEncounters)) {
-            setPendingBattlePassEncounters(parsed.pendingBattlePassEncounters);
+          if (parsed.battlePassVersion === DEFAULT_BATTLE_PASS_VERSION) {
+            if (typeof parsed.battlePassXp === 'number') setBattlePassXp(parsed.battlePassXp);
+            if (Array.isArray(parsed.claimedBattlePassTiers)) setClaimedBattlePassTiers(parsed.claimedBattlePassTiers);
+            if (Array.isArray(parsed.pendingBattlePassEncounters)) {
+              const cleanPending = stripRemovedPokemon(parsed.pendingBattlePassEncounters);
+              setPendingBattlePassEncounters(cleanPending.cleaned);
+              parsed.pendingBattlePassEncounters = cleanPending.cleaned;
+            }
+          } else {
+            // Reset outdated Battle Pass progress from previous edition immediately
+            setBattlePassVersion(DEFAULT_BATTLE_PASS_VERSION);
+            setBattlePassXp(0);
+            setClaimedBattlePassTiers([]);
+            setPendingBattlePassEncounters([]);
+            parsed.battlePassVersion = DEFAULT_BATTLE_PASS_VERSION;
+            parsed.battlePassXp = 0;
+            parsed.claimedBattlePassTiers = [];
+            parsed.pendingBattlePassEncounters = [];
+            localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
           }
           if (parsed.missionProgress) setMissionProgress(parsed.missionProgress);
           if (typeof parsed.raidCooldownUntil === 'number') setRaidCooldownUntil(parsed.raidCooldownUntil);
           if (parsed.lockedRaidRoll) setLockedRaidRoll(parsed.lockedRaidRoll);
           
-          const partyPokedexIds = parsed.party.map((p) => p.pokedexId);
-          const initialSeen = Array.from(new Set([...(parsed.pokedexSeen || []), ...partyPokedexIds]));
-          const initialCaught = Array.from(new Set([...(parsed.pokedexCaught || []), ...partyPokedexIds]));
+          const partyPokedexIds = cleanParty.cleaned.map((p) => p.pokedexId);
+          const initialSeen = stripRemovedDexIds(Array.from(new Set([...(parsed.pokedexSeen || []), ...partyPokedexIds]))).cleaned;
+          const initialCaught = stripRemovedDexIds(Array.from(new Set([...(parsed.pokedexCaught || []), ...partyPokedexIds]))).cleaned;
+          parsed.pokedexSeen = initialSeen;
+          parsed.pokedexCaught = initialCaught;
+          if (cleanParty.removedCount > 0 || cleanBox.removedCount > 0) {
+            localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
+          }
 
           setPokedexSeen(initialSeen);
           setPokedexCaught(initialCaught);
@@ -348,7 +471,9 @@ export default function App() {
             setConsumedBroadcastNumber(Number(savedConsumedBc));
           }
 
-          setCurrentView('main');
+          if (cleanParty.cleaned.length > 0) {
+            setCurrentView('main');
+          }
         }
       }
     } catch (e) {
@@ -416,6 +541,7 @@ export default function App() {
       battleCountInBiome,
       battlesPerRotation,
       teraOrbCharged,
+      battlePassVersion,
       battlePassXp,
       claimedBattlePassTiers,
       pendingBattlePassEncounters,
@@ -486,29 +612,6 @@ export default function App() {
     }, 100);
   };
 
-  const handleStartMissingNoBattle = () => {
-    const missingNoBase = STARTERS_AND_POKEMON_DATABASE[0];
-    if (missingNoBase) {
-      const missingNoInstance = createPokemonInstance(missingNoBase, 100);
-      if (!pokedexSeen.includes(0)) {
-        setPokedexSeen((prev) => [...prev, 0]);
-      }
-      setWildPokemon(missingNoInstance);
-      setCurrentView('grass');
-    }
-  };
-
-  const handleStartGhostBattle = () => {
-    const ghostBase = STARTERS_AND_POKEMON_DATABASE[9999] || STARTERS_AND_POKEMON_DATABASE[666];
-    if (ghostBase) {
-      const ghostInstance = createPokemonInstance(ghostBase, 100);
-      if (!pokedexSeen.includes(9999)) {
-        setPokedexSeen((prev) => [...prev, 9999]);
-      }
-      setWildPokemon(ghostInstance);
-      setCurrentView('grass');
-    }
-  };
 
   // Generate Wild Pokemon and start battle
   const handleStartWildBattle = async () => {
@@ -663,6 +766,7 @@ export default function App() {
       battleCountInBiome: nextCount,
       battlesPerRotation,
       teraOrbCharged,
+      battlePassVersion,
       battlePassXp: updatedBpXp,
       claimedBattlePassTiers,
       pendingBattlePassEncounters,
@@ -679,7 +783,8 @@ export default function App() {
     rewards: {
       items?: Record<string, number>;
       money?: number;
-      pikachuInstance?: PokemonInstance;
+      encounterInstance?: PokemonInstance;
+      grantKeyStoneIfMissing?: boolean;
     }
   ) => {
     const nextClaimed = [...claimedBattlePassTiers, tierNum];
@@ -696,12 +801,17 @@ export default function App() {
       for (const [k, q] of Object.entries(rewards.items)) {
         nextInventory[k] = (nextInventory[k] || 0) + q;
       }
+    }
+    if (rewards.grantKeyStoneIfMissing && !(nextInventory['key_stone'] > 0)) {
+      nextInventory['key_stone'] = 1;
+    }
+    if (rewards.items || rewards.grantKeyStoneIfMissing) {
       setUserInventory(nextInventory);
     }
 
     let nextPendingEncounters = [...pendingBattlePassEncounters];
-    if (rewards.pikachuInstance) {
-      nextPendingEncounters.push(rewards.pikachuInstance);
+    if (rewards.encounterInstance) {
+      nextPendingEncounters.push(rewards.encounterInstance);
       setPendingBattlePassEncounters(nextPendingEncounters);
     }
 
@@ -733,6 +843,7 @@ export default function App() {
       battleCountInBiome,
       battlesPerRotation,
       teraOrbCharged,
+      battlePassVersion,
       battlePassXp,
       claimedBattlePassTiers: nextClaimed,
       pendingBattlePassEncounters: nextPendingEncounters,
@@ -778,6 +889,7 @@ export default function App() {
       battleCountInBiome,
       battlesPerRotation,
       teraOrbCharged,
+      battlePassVersion,
       battlePassXp,
       claimedBattlePassTiers,
       pendingBattlePassEncounters: nextPending,
@@ -806,6 +918,11 @@ export default function App() {
     const nextPending = Array.isArray(updated.pendingBattlePassEncounters)
       ? updated.pendingBattlePassEncounters
       : pendingBattlePassEncounters;
+    const nextBpVersion = updated.battlePassVersion || battlePassVersion;
+    const nextBpXp = typeof updated.battlePassXp === 'number' ? updated.battlePassXp : battlePassXp;
+    const nextClaimed = Array.isArray(updated.claimedBattlePassTiers)
+      ? updated.claimedBattlePassTiers
+      : claimedBattlePassTiers;
 
     if (updated.team) setPlayerTeam(nextTeam);
     if (updated.pcBox) setPcBox(nextBox);
@@ -813,6 +930,9 @@ export default function App() {
     if (updated.inventory) setUserInventory(nextInventory);
     if (Array.isArray(updated.pokedexCaught)) setPokedexCaught(nextCaught);
     if (Array.isArray(updated.pokedexSeen)) setPokedexSeen(nextSeen);
+    if (updated.battlePassVersion) setBattlePassVersion(nextBpVersion);
+    if (typeof updated.battlePassXp === 'number') setBattlePassXp(nextBpXp);
+    if (Array.isArray(updated.claimedBattlePassTiers)) setClaimedBattlePassTiers(nextClaimed);
     if (Array.isArray(updated.pendingBattlePassEncounters)) setPendingBattlePassEncounters(nextPending);
 
     const timestamp = new Date().toISOString();
@@ -831,8 +951,9 @@ export default function App() {
       battleCountInBiome,
       battlesPerRotation,
       teraOrbCharged,
-      battlePassXp,
-      claimedBattlePassTiers,
+      battlePassVersion: nextBpVersion,
+      battlePassXp: nextBpXp,
+      claimedBattlePassTiers: nextClaimed,
       pendingBattlePassEncounters: nextPending,
       missionProgress,
       raidCooldownUntil,
@@ -936,12 +1057,20 @@ export default function App() {
       const timestamp = new Date().toISOString();
       const saveData: UserSaveData = {
         party: updatedTeam,
+        pcBox,
         pokedollars,
         inventory: userInventory,
         battlesWon,
         pokemonCaught,
         pokedexSeen: newSeen,
         pokedexCaught: newCaught,
+        battlePassVersion,
+        battlePassXp,
+        claimedBattlePassTiers,
+        pendingBattlePassEncounters,
+        missionProgress,
+        raidCooldownUntil,
+        lockedRaidRoll,
         lastSavedAt: timestamp,
       };
       localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
@@ -1198,8 +1327,6 @@ export default function App() {
             }));
             handleSaveGame();
           }}
-          onChallengeMissingNo={handleStartMissingNoBattle}
-          onChallengeGhost={handleStartGhostBattle}
           onBack={() => setCurrentView('main')}
         />
       )}
@@ -1321,6 +1448,10 @@ export default function App() {
             inventory: userInventory,
             pokedexCaught,
             pokedexSeen,
+            battlePassVersion,
+            battlePassXp,
+            claimedBattlePassTiers,
+            pendingBattlePassEncounters,
           }}
           onUpdateProfile={applyFullProfileUpdate}
           onClose={() => setIsAdminPanelOpen(false)}
@@ -1333,6 +1464,7 @@ export default function App() {
           currentXp={battlePassXp}
           claimedTiers={claimedBattlePassTiers}
           pendingEncounters={pendingBattlePassEncounters}
+          hasKeyStone={(userInventory['key_stone'] || 0) > 0}
           onClaimTier={handleClaimBattlePassTier}
           onLaunchEncounter={handleLaunchBattlePassEncounter}
           onStartSpecialEncounter={(wildInstance) => {

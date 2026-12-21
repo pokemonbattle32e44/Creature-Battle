@@ -90,6 +90,7 @@ export interface UserCloudData {
   pokedexSeen: number[];
   pokedexCount?: number;
   favoritePokemonId?: number;
+  battlePassVersion?: string;
   battlePassXp?: number;
   claimedBattlePassTiers?: number[];
   pendingBattlePassEncounters?: PokemonInstance[];
@@ -173,7 +174,7 @@ export async function sendFriendRequest(fromUser: UserCloudData, toUid: string):
 
 export function subscribeFriendRequests(uid: string, callback: (reqs: any[]) => void) {
   const reqRef = collection(db, 'friendRequests');
-  const q = query(reqRef, where('toUid', '==', uid), where('status', '==', 'pending'));
+  const q = query(reqRef, where('toUid', '==', uid), where('status', '==', 'pending'), limit(20));
   return onSnapshot(q, (snap) => {
     const reqs: any[] = [];
     snap.forEach((d) => reqs.push({ id: d.id, ...d.data() }));
@@ -186,16 +187,14 @@ export function subscribeFriendRequests(uid: string, callback: (reqs: any[]) => 
 export async function respondFriendRequest(requestId: string, fromUid: string, toUid: string, accept: boolean): Promise<void> {
   const reqRef = doc(db, 'friendRequests', requestId);
   if (accept) {
-    await updateDoc(reqRef, { status: 'accepted' });
-    // Add to friends collection
+    // Save permanent friendship and immediately remove temporary request doc
     await addDoc(collection(db, 'friends'), {
       userA: fromUid,
       userB: toUid,
       createdAt: new Date().toISOString(),
     });
-  } else {
-    await updateDoc(reqRef, { status: 'declined' });
   }
+  await deleteDoc(reqRef);
 }
 
 export function subscribeFriendsList(uid: string, callback: (friendUids: string[]) => void) {
@@ -250,12 +249,11 @@ export async function sendGiftToUser(gift: GiftData): Promise<void> {
     createdAt: new Date().toISOString(),
   });
   await addDoc(giftRef, payload);
-  await addSystemLog('gift', [gift.fromUid, gift.toUid], `${gift.fromNickname} enviou um presente (${gift.type}) para o amigo.`);
 }
 
 export function subscribeIncomingGifts(uid: string, callback: (gifts: GiftData[]) => void) {
   const giftsRef = collection(db, 'gifts');
-  const q = query(giftsRef, where('toUid', '==', uid), where('status', '==', 'pending'));
+  const q = query(giftsRef, where('toUid', '==', uid), where('status', '==', 'pending'), limit(20));
   return onSnapshot(q, (snap) => {
     const list: GiftData[] = [];
     snap.forEach((d) => list.push({ id: d.id, ...(d.data() as GiftData) }));
@@ -266,7 +264,6 @@ export function subscribeIncomingGifts(uid: string, callback: (gifts: GiftData[]
 export async function acceptGift(gift: GiftData, recipientProfile: UserCloudData): Promise<UserCloudData> {
   if (!gift.id) return recipientProfile;
   const giftRef = doc(db, 'gifts', gift.id);
-  await updateDoc(giftRef, { status: 'accepted' });
 
   const updated = { ...recipientProfile };
   if (gift.type === 'pokemon' && gift.pokemon) {
@@ -284,21 +281,19 @@ export async function acceptGift(gift: GiftData, recipientProfile: UserCloudData
   }
 
   await syncUserToCloud(updated);
+  // Immediately delete claimed gift document so temporary transfers never pile up
+  await deleteDoc(giftRef).catch(() => {});
   return updated;
 }
 
-// System Logs
-export async function addSystemLog(type: string, participants: string[], detail: string) {
-  try {
-    await addDoc(collection(db, 'logs'), {
-      type,
-      participants,
-      detail,
-      timestamp: new Date().toISOString(),
-    });
-  } catch (e) {
-    console.error('Failed to log system event:', e);
-  }
+export async function declineGift(giftId: string): Promise<void> {
+  if (!giftId) return;
+  await deleteDoc(doc(db, 'gifts', giftId)).catch(() => {});
+}
+
+// System Logs disabled intentionally to avoid wasting Firestore storage/quota on temporary records
+export async function addSystemLog(_type: string, _participants: string[], _detail: string) {
+  return;
 }
 
 // Admin Events Management System
@@ -395,9 +390,18 @@ export async function updateUserPresence(userProfile: { uid: string; nickname: s
   }
 }
 
+export async function deleteUserPresence(uid: string): Promise<void> {
+  if (!uid) return;
+  try {
+    await deleteDoc(doc(db, 'presence', uid));
+  } catch {
+    // ignore cleanup failures when offline/closing tab
+  }
+}
+
 export function subscribeOnlineUsers(callback: (users: OnlinePresenceUser[]) => void) {
   try {
-    const presenceCol = collection(db, 'presence');
+    const presenceCol = query(collection(db, 'presence'), limit(50));
     return onSnapshot(
       presenceCol,
       (snap) => {
@@ -405,8 +409,8 @@ export function subscribeOnlineUsers(callback: (users: OnlinePresenceUser[]) => 
         const onlineUsers: OnlinePresenceUser[] = [];
         snap.forEach((d) => {
           const data = d.data() as OnlinePresenceUser;
-          // Active in the last 75 seconds
-          if (data && now - data.lastSeen < 75000) {
+          // Active in the last 3 minutes (matches lower-frequency 90s heartbeat)
+          if (data && now - data.lastSeen < 180000) {
             onlineUsers.push(data);
           }
         });
@@ -448,7 +452,7 @@ export async function setBroadcastEncounter(broadcast: {
 
 export async function clearBroadcastEncounter(): Promise<void> {
   const systemDocRef = doc(db, 'system', 'broadcast_encounter');
-  await setDoc(systemDocRef, { active: false, updatedAt: new Date().toISOString() }, { merge: true });
+  await deleteDoc(systemDocRef).catch(() => {});
 }
 
 export function subscribeToBroadcastEncounter(callback: (encounter: BroadcastEncounter | null) => void) {
@@ -647,8 +651,18 @@ export function subscribeRaidInvites(uid: string, callback: (invites: RaidInvite
   }
 }
 
-export async function respondRaidInvite(inviteId: string, status: 'accepted' | 'declined'): Promise<void> {
-  await updateDoc(doc(db, 'raidInvites', inviteId), { status });
+export async function deleteRaidRoom(raidId: string): Promise<void> {
+  if (!raidId) return;
+  try {
+    await deleteDoc(doc(db, 'raids', raidId));
+  } catch {
+    // already deleted
+  }
+}
+
+export async function respondRaidInvite(inviteId: string, _status: 'accepted' | 'declined'): Promise<void> {
+  // Always delete invite immediately once answered so nothing temporary stays in Firestore
+  await deleteDoc(doc(db, 'raidInvites', inviteId)).catch(() => {});
 }
 
 export async function saveUserRaidState(
@@ -663,5 +677,196 @@ export async function saveUserRaidState(
     console.warn('Failed to persist raid state to cloud:', e);
   }
 }
+
+// ============================================================
+// STORAGE OPTIMIZER — Purges all temporary/obsolete Firestore docs
+// ============================================================
+
+export interface CleanupSummary {
+  deletedTotal: number;
+  breakdown: Record<string, number>;
+}
+
+export async function cleanupTemporaryFirestoreData(maxScan = 200): Promise<CleanupSummary> {
+  const now = Date.now();
+  const ONE_HOUR = 60 * 60 * 1000;
+  const TWO_HOURS = 2 * ONE_HOUR;
+  const THIRTY_MIN = 30 * 60 * 1000;
+  const FIVE_MIN = 5 * 60 * 1000;
+
+  const breakdown: Record<string, number> = {};
+  let deletedTotal = 0;
+
+  const deleteMatching = async (
+    colName: string,
+    shouldDelete: (data: Record<string, any>) => boolean
+  ) => {
+    try {
+      const snap = await getDocs(query(collection(db, colName), limit(maxScan)));
+      const targets: Promise<void>[] = [];
+      snap.forEach((d) => {
+        const data = d.data() || {};
+        if (shouldDelete(data)) {
+          targets.push(deleteDoc(doc(db, colName, d.id)).catch(() => {}));
+        }
+      });
+      if (targets.length > 0) {
+        await Promise.all(targets);
+        breakdown[colName] = (breakdown[colName] || 0) + targets.length;
+        deletedTotal += targets.length;
+      }
+    } catch (e) {
+      console.warn(`Cleanup skipped for ${colName}:`, e);
+    }
+  };
+
+  const toMs = (val: any): number => {
+    if (typeof val === 'number') return val;
+    if (typeof val === 'string') {
+      const parsed = Date.parse(val);
+      return Number.isNaN(parsed) ? 0 : parsed;
+    }
+    return 0;
+  };
+
+  // 1. ALL logs (admin actions, gifts, trades — 100% useless)
+  await deleteMatching('logs', () => true);
+
+  // 2. Answered friendRequests & gifts
+  await deleteMatching('friendRequests', (d) => d.status !== 'pending');
+  await deleteMatching('gifts', (d) => d.status !== 'pending');
+
+  // 3. Answered or expired raid invites (>30 min)
+  await deleteMatching('raidInvites', (d) => {
+    if (d.status !== 'pending') return true;
+    const created = toMs(d.createdAt);
+    return created > 0 && now - created > THIRTY_MIN;
+  });
+
+  // 4. Finished / cancelled / stale raids (>2h)
+  await deleteMatching('raids', (d) => {
+    if (d.status === 'finished' || d.status === 'cancelled') return true;
+    const ts = toMs(d.updatedAt || d.createdAt);
+    return ts > 0 && now - ts > TWO_HOURS;
+  });
+
+  // 5. Finished / stale PvP battles (>1h)
+  await deleteMatching('pvp_battles', (d) => {
+    if (d.status === 'finished') return true;
+    const ts = toMs(d.updatedAt || d.createdAt);
+    return ts > 0 && now - ts > ONE_HOUR;
+  });
+
+  // 6. Stale trade rooms (>1h)
+  await deleteMatching('trades', (d) => {
+    const ts = toMs(d.updatedAt || d.createdAt);
+    return ts > 0 && now - ts > ONE_HOUR;
+  });
+
+  // 7. Old offline presence markers (>5 min)
+  await deleteMatching('presence', (d) => {
+    const last = toMs(d.lastSeen);
+    return last === 0 || now - last > FIVE_MIN;
+  });
+
+  // 8. Inactive broadcast encounter doc
+  try {
+    const bcRef = doc(db, 'system', 'broadcast_encounter');
+    const bcSnap = await getDoc(bcRef);
+    if (bcSnap.exists() && !bcSnap.data()?.active) {
+      await deleteDoc(bcRef);
+      breakdown['system/broadcast'] = 1;
+      deletedTotal += 1;
+    }
+  } catch {
+    // ignore
+  }
+
+  return { deletedTotal, breakdown };
+}
+
+const AUTO_CLEANUP_LOCAL_KEY = 'FIREBASE_AUTO_CLEANUP_LAST_TS';
+const AUTO_CLEANUP_GLOBAL_INTERVAL_MS = 30 * 60 * 1000; // 1 global sweep every 30 min across all players
+const AUTO_CLEANUP_LOCAL_COOLDOWN_MS = 15 * 60 * 1000;
+
+export async function maybeRunAutoFirestoreCleanup(): Promise<CleanupSummary | null> {
+  try {
+    const now = Date.now();
+    const localLast = Number(localStorage.getItem(AUTO_CLEANUP_LOCAL_KEY) || '0');
+    if (localLast > 0 && now - localLast < AUTO_CLEANUP_LOCAL_COOLDOWN_MS) {
+      return null;
+    }
+
+    // Check single shared lock doc (costs just 1 read) so multiple players don't sweep simultaneously
+    const metaRef = doc(db, 'system', 'cleanup_meta');
+    const metaSnap = await getDoc(metaRef);
+    const globalLast = metaSnap.exists() ? Number(metaSnap.data()?.lastRunAt || 0) : 0;
+
+    localStorage.setItem(AUTO_CLEANUP_LOCAL_KEY, String(now));
+    if (globalLast > 0 && now - globalLast < AUTO_CLEANUP_GLOBAL_INTERVAL_MS) {
+      return null;
+    }
+
+    // Claim the sweep window and clean up a compact batch (max 80 docs per collection)
+    await setDoc(metaRef, { lastRunAt: now }, { merge: true });
+    return await cleanupTemporaryFirestoreData(80);
+  } catch {
+    return null;
+  }
+}
+
+export const DEFAULT_BATTLE_PASS_VERSION = 'sableye_s1_v2';
+
+export async function fetchBattlePassVersion(): Promise<string> {
+  try {
+    const ref = doc(db, 'system', 'battle_pass_config');
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const v = snap.data()?.version;
+      if (typeof v === 'string' && v.trim()) return v;
+    }
+  } catch {
+    // fallback to hardcoded default
+  }
+  return DEFAULT_BATTLE_PASS_VERSION;
+}
+
+export async function resetAllBattlePasses(): Promise<{ resetCount: number; version: string }> {
+  const newVersion = `sableye_s1_${Date.now()}`;
+
+  // 1. Bump global version doc so even offline or future-returning players reset automatically
+  await setDoc(
+    doc(db, 'system', 'battle_pass_config'),
+    { version: newVersion, resetAt: new Date().toISOString() },
+    { merge: true }
+  );
+
+  // 2. Immediately reset every existing user doc in Firestore
+  let resetCount = 0;
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    await Promise.all(
+      usersSnap.docs.map(async (d) => {
+        try {
+          await updateDoc(doc(db, 'users', d.id), {
+            battlePassVersion: newVersion,
+            battlePassXp: 0,
+            claimedBattlePassTiers: [],
+            pendingBattlePassEncounters: [],
+          });
+          resetCount += 1;
+        } catch {
+          // ignore individual failure
+        }
+      })
+    );
+  } catch {
+    // Version bump already guarantees reset on next login
+  }
+
+  return { resetCount, version: newVersion };
+}
+
+
 
 

@@ -7,10 +7,12 @@ import {
   Package,
   ArrowRightLeft,
   GripVertical,
+  Zap,
 } from 'lucide-react';
 import { PokemonInstance } from '../types/pokemon';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { getMove } from '../data/movesData';
+import { MEGA_EVOLUTIONS } from '../data/megaEvolutions';
 import { soundEngine } from '../utils/soundEngine';
 import { RarityBadge } from './RarityBadge';
 import { getPokemonSpriteStyle } from '../data/startersAndPokemon';
@@ -872,6 +874,66 @@ export const TeamView: React.FC<TeamViewProps> = ({
                     Habilidade:{' '}
                     <span className="text-white font-semibold capitalize">{selectedPokemon.ability}</span>
                   </div>
+                  {(() => {
+                    const matchingMega =
+                      selectedPokemon.heldItem
+                        ? Object.values(MEGA_EVOLUTIONS).find(
+                            (m) =>
+                              m.baseSpeciesId === selectedPokemon.pokedexId &&
+                              m.requiredMegaStone === selectedPokemon.heldItem
+                          )
+                        : null;
+                    if (!matchingMega) return null;
+                    const isMegaForm = Boolean(selectedPokemon.preferMegaForm);
+                    const updateForm = (nextPreferMega: boolean) => {
+                      soundEngine.playClick();
+                      if (selectedSource === 'team') {
+                        const nextTeam = safeTeam.map((p, idx) =>
+                          idx === selectedTeamIndex ? { ...p, preferMegaForm: nextPreferMega } : p
+                        );
+                        onUpdateTeamAndBox(nextTeam, safePcBox);
+                      } else if (selectedBoxPkmnIndex !== null) {
+                        const nextBox = safePcBox.map((p, idx) =>
+                          idx === selectedBoxPkmnIndex ? { ...p, preferMegaForm: nextPreferMega } : p
+                        );
+                        onUpdateTeamAndBox(safeTeam, nextBox);
+                      }
+                      showToast(
+                        nextPreferMega
+                          ? `⚡ ${selectedPokemon.displayName} agora fica na forma ${matchingMega.name} e já entra Mega em batalha!`
+                          : `${selectedPokemon.displayName} voltou para a forma Normal (ativar Mega na batalha).`
+                      );
+                    };
+                    return (
+                      <div className="flex items-center gap-1.5 mt-2 flex-wrap">
+                        <span className="text-[10px] font-bold text-pink-300 flex items-center gap-1">
+                          <Zap className="w-3 h-3" /> Forma:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateForm(false)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all ${
+                            !isMegaForm
+                              ? 'bg-emerald-500 text-slate-950 border-emerald-400'
+                              : 'bg-slate-950 text-slate-400 border-slate-700 hover:bg-slate-800'
+                          }`}
+                        >
+                          Normal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateForm(true)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-black border transition-all ${
+                            isMegaForm
+                              ? 'bg-gradient-to-r from-pink-500 to-purple-500 text-white border-pink-300 shadow shadow-pink-500/30'
+                              : 'bg-slate-950 text-pink-300 border-pink-500/40 hover:bg-slate-800'
+                          }`}
+                        >
+                          Mega
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 

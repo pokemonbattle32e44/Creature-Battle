@@ -833,7 +833,7 @@ export const MOVES_DATABASE: Record<string, Move> = {
     accuracy: 100,
     pp: 5,
     maxPp: 5,
-    description: 'Ataque mortal de GHOST que devora a alma e rouba movimentos do oponente.',
+    description: 'Ataque sombrio devastador que drena a energia espiritual do oponente.',
   },
 
   // Dragon

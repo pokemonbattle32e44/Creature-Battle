@@ -395,10 +395,10 @@ const KNOWN_NAMES: Record<number, string> = {
   969: 'Glimmet', 971: 'Greavard', 973: 'Flamigo', 974: 'Cetoddle', 976: 'Veluza', 977: 'Dondozo',
   978: 'Tatsugiri', 979: 'Annihilape', 980: 'Clodsire', 981: 'Farigiraf', 982: 'Dudunsparce', 983: 'Kingambit',
   665: 'Spewpa', 666: 'Vivillon',
-  0: 'MissingNO.', 9999: 'GHOST'
 };
 
 import { STARTERS_AND_POKEMON_DATABASE } from './startersAndPokemon';
+import { ALL_POKEMON_NAMES } from './pokemonNames';
 
 // Initialize full Pokedex entries with properties
 NATIONAL_POKEDEX_INDEX.forEach((entry) => {
@@ -410,7 +410,10 @@ NATIONAL_POKEDEX_INDEX.forEach((entry) => {
   entry.isStage1Basic = !EVOLUTION_SPECIES_IDS.has(entry.id);
   entry.minSpawnLevel = getMinSpawnLevel(entry.id);
 
-  if (KNOWN_NAMES[entry.id]) {
+  if (ALL_POKEMON_NAMES[entry.id]) {
+    entry.displayName = ALL_POKEMON_NAMES[entry.id];
+    entry.name = ALL_POKEMON_NAMES[entry.id].toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  } else if (KNOWN_NAMES[entry.id]) {
     entry.displayName = KNOWN_NAMES[entry.id];
     entry.name = KNOWN_NAMES[entry.id].toLowerCase();
   } else if (STARTERS_AND_POKEMON_DATABASE[entry.id]) {

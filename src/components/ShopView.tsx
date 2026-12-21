@@ -3,24 +3,20 @@ import { ArrowLeft, ShoppingBag, Plus, Minus, Check, Disc, HeartPulse, Sparkles,
 import { Item } from '../types/pokemon';
 import { ITEMS_DATABASE } from '../data/itemsData';
 import { soundEngine } from '../utils/soundEngine';
+import { MEGA_SHARDS_REQUIRED } from '../utils/raidHelpers';
 
 interface ShopViewProps {
   pokedollars: number;
   userInventory: Record<string, number>;
   isAdmin?: boolean;
   onBuyItem: (itemId: string, quantity: number, totalCost: number) => void;
-  onChallengeMissingNo?: () => void;
-  onChallengeGhost?: () => void;
   onBack: () => void;
 }
 
 export const ShopView: React.FC<ShopViewProps> = ({
   pokedollars,
   userInventory,
-  isAdmin = false,
   onBuyItem,
-  onChallengeMissingNo,
-  onChallengeGhost,
   onBack,
 }) => {
   const [activeCategory, setActiveCategory] = useState<
@@ -157,12 +153,6 @@ export const ShopView: React.FC<ShopViewProps> = ({
                           src={item.sprite}
                           alt={item.name}
                           referrerPolicy="no-referrer"
-                          onError={(e) => {
-                            const target = e.currentTarget as HTMLImageElement;
-                            if (item.id === 'missingno_ticket') {
-                              target.src = 'https://play.pokemonshowdown.com/sprites/gen1/missingno.png';
-                            }
-                          }}
                           className="w-8 h-8 object-contain"
                         />
                       </div>
@@ -190,7 +180,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 {item.category === 'mega_stone' ? (
                   <div className="border-t border-slate-800/80 pt-3 mt-2 text-center">
                     <span className="inline-flex items-center justify-center w-full py-2 px-3 rounded-xl bg-fuchsia-950/50 border border-fuchsia-500/30 text-fuchsia-300 text-[11px] font-bold">
-                      ⚔️ Obtida juntando 3 Fragmentos vencendo Reides
+                      ⚔️ Obtida juntando {MEGA_SHARDS_REQUIRED} Fragmentos vencendo Reides
                     </span>
                   </div>
                 ) : (

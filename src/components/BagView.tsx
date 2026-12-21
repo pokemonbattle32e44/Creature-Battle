@@ -173,6 +173,7 @@ export const BagView: React.FC<BagViewProps> = ({
         newInv[prevHeld] = (newInv[prevHeld] || 0) + 1;
       }
       target.heldItem = item.id;
+      target.preferMegaForm = false;
       updatedTeam[pkmnIndex] = target;
       onUpdateTeam(updatedTeam);
       onUpdateInventory(newInv);
@@ -189,6 +190,7 @@ export const BagView: React.FC<BagViewProps> = ({
         newInv[prevHeld] = (newInv[prevHeld] || 0) + 1;
       }
       target.heldItem = item.id;
+      target.preferMegaForm = false;
       updatedTeam[pkmnIndex] = target;
       onUpdateTeam(updatedTeam);
       onUpdateInventory(newInv);
@@ -586,6 +588,7 @@ export const BagView: React.FC<BagViewProps> = ({
                               const oldHeld = target.heldItem;
                               if (oldHeld) {
                                 target.heldItem = undefined;
+                                target.preferMegaForm = false;
                                 updatedTeam[idx] = target;
                                 const newInv = { ...userInventory, [oldHeld]: (userInventory[oldHeld] || 0) + 1 };
                                 onUpdateTeam(updatedTeam);

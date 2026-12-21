@@ -56,6 +56,8 @@ import {
   subscribeRaidConfig,
   saveRaidConfig,
   clearRaidConfig,
+  cleanupTemporaryFirestoreData,
+  resetAllBattlePasses,
 } from '../utils/firebase';
 import { soundEngine } from '../utils/soundEngine';
 import { BIOMES, BIOME_ROTATION_ORDER } from '../data/environments';
@@ -86,7 +88,7 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'resources' | 'events' | 'broadcast' | 'missions' | 'raids'>('resources');
   const [moneyAmount, setMoneyAmount] = useState('50000');
-  const [selectedPokedexId, setSelectedPokedexId] = useState<number>(9999); // Default to GHOST
+  const [selectedPokedexId, setSelectedPokedexId] = useState<number>(25);
   const [level, setLevel] = useState<number>(100);
   const [isShiny, setIsShiny] = useState<boolean>(true);
   const [spawnCanDynamax, setSpawnCanDynamax] = useState<boolean>(false);
@@ -98,6 +100,10 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
   const [confirmDeleteEventId, setConfirmDeleteEventId] = useState<string | null>(null);
   const [confirmDeleteMissionId, setConfirmDeleteMissionId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [isCleaningDb, setIsCleaningDb] = useState(false);
+  const [bpXpAmount, setBpXpAmount] = useState('1000');
+  const [confirmResetAllBp, setConfirmResetAllBp] = useState(false);
+  const [isResettingAllBp, setIsResettingAllBp] = useState(false);
 
   // Events State
   const [eventsList, setEventsList] = useState<GameEvent[]>([]);
@@ -206,6 +212,44 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
     await addSystemLog('admin_action', [userCloudProfile.uid], `Admin adicionou $${add.toLocaleString()} Pokedólares.`);
     onUpdateProfile(updated);
     setMessage(`+${add.toLocaleString()} Pokedólares adicionados à sua conta!`);
+  };
+
+  const handleAddBattlePassXp = async (amountOverride?: number) => {
+    const add = typeof amountOverride === 'number' ? amountOverride : parseInt(bpXpAmount, 10) || 0;
+    if (add <= 0) {
+      setErrorMessage('Informe um valor positivo de XP do Passe.');
+      return;
+    }
+    setErrorMessage(null);
+    soundEngine.playLevelUp();
+    const nextXp = (userCloudProfile.battlePassXp || 0) + add;
+    const updated: UserCloudData = { ...userCloudProfile, battlePassXp: nextXp };
+    await syncUserToCloud(updated);
+    onUpdateProfile(updated);
+    setMessage(`+${add.toLocaleString('pt-BR')} XP adicionados ao seu Passe de Batalha! (Total: ${nextXp.toLocaleString('pt-BR')} XP)`);
+  };
+
+  const handleResetAllBattlePasses = async () => {
+    setIsResettingAllBp(true);
+    setErrorMessage(null);
+    try {
+      const { resetCount, version } = await resetAllBattlePasses();
+      const updated: UserCloudData = {
+        ...userCloudProfile,
+        battlePassVersion: version,
+        battlePassXp: 0,
+        claimedBattlePassTiers: [],
+        pendingBattlePassEncounters: [],
+      };
+      onUpdateProfile(updated);
+      setConfirmResetAllBp(false);
+      soundEngine.playCatchSuccess();
+      setMessage(`Passe de Batalha resetado para todos! (${resetCount} conta(s) atualizada(s) agora + versão global renovada).`);
+    } catch (e: any) {
+      setErrorMessage(e?.message || 'Erro ao resetar o Passe de Batalha.');
+    } finally {
+      setIsResettingAllBp(false);
+    }
   };
 
   const handleAddItem = async () => {
@@ -769,6 +813,45 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
         {/* TAB 1: RESOURCES & SPAWN */}
         {activeTab === 'resources' && (
           <div className="space-y-5">
+            {/* Firebase Storage Cleanup Tool */}
+            <div className="bg-slate-950 p-4 rounded-2xl border border-emerald-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-xs font-bold text-emerald-300 uppercase tracking-wider flex items-center gap-2">
+                  <Trash2 className="w-4 h-4 text-emerald-400" /> Otimização & Limpeza do Firebase
+                </h4>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Apaga todos os logs antigos, reides encerradas/canceladas, batalhas PvP finalizadas, convites, pedidos de amizade e presentes já resolvidos.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isCleaningDb}
+                onClick={async () => {
+                  setIsCleaningDb(true);
+                  setErrorMessage(null);
+                  try {
+                    const summary = await cleanupTemporaryFirestoreData();
+                    if (summary.deletedTotal === 0) {
+                      setMessage('✨ O Firebase já está totalmente limpo — nenhum dado temporário encontrado!');
+                    } else {
+                      const details = Object.entries(summary.breakdown)
+                        .map(([k, v]) => `${k}: ${v}`)
+                        .join(', ');
+                      setMessage(`🧹 Limpeza concluída! ${summary.deletedTotal} registros temporários deletados (${details}).`);
+                    }
+                    soundEngine.playCatchSuccess();
+                  } catch (e: any) {
+                    setErrorMessage(e?.message || 'Erro ao limpar dados temporários do Firebase.');
+                  } finally {
+                    setIsCleaningDb(false);
+                  }
+                }}
+                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black text-xs rounded-xl shadow-md shrink-0 active:scale-95 transition-all"
+              >
+                {isCleaningDb ? 'Limpando...' : 'Limpar Lixo do Firebase'}
+              </button>
+            </div>
+
             {/* Money Injection */}
             <div className="bg-slate-950 p-4 rounded-2xl border border-slate-800 space-y-3">
               <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
@@ -787,6 +870,83 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                 >
                   Adicionar
                 </button>
+              </div>
+            </div>
+
+            {/* Battle Pass Testing XP & Global Reset */}
+            <div className="bg-slate-950 p-4 rounded-2xl border border-purple-500/40 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-purple-300 uppercase tracking-wider flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-fuchsia-400" /> Passe de Batalha (Testes & Reset)
+                </h4>
+                <span className="text-[11px] font-mono font-bold text-purple-200 bg-purple-500/15 border border-purple-500/35 px-2.5 py-0.5 rounded-lg">
+                  Seu XP atual: {(userCloudProfile.battlePassXp || 0).toLocaleString('pt-BR')} XP
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="number"
+                  min={1}
+                  value={bpXpAmount}
+                  onChange={(e) => setBpXpAmount(e.target.value)}
+                  className="bg-slate-900 border border-slate-800 rounded-xl px-3 py-2 text-xs font-mono text-purple-300 font-bold flex-1 min-w-[120px]"
+                  placeholder="Quantidade de XP"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleAddBattlePassXp()}
+                  className="px-4 py-2 bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs rounded-xl transition-all shadow-md active:scale-95"
+                >
+                  + Adicionar XP
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                {[500, 2000, 13500].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => handleAddBattlePassXp(preset)}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-purple-950/60 text-purple-200 border border-purple-500/30 rounded-lg text-[11px] font-bold transition-all active:scale-95"
+                  >
+                    +{preset.toLocaleString('pt-BR')} XP{preset === 13500 ? ' (Nív. 20)' : ''}
+                  </button>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400">
+                  Zera XP, recompensas resgatadas e encontros pendentes do passe de <strong className="text-rose-300">todos</strong> os jogadores.
+                </span>
+                {confirmResetAllBp ? (
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={isResettingAllBp}
+                      onClick={handleResetAllBattlePasses}
+                      className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-black text-xs rounded-lg active:scale-95"
+                    >
+                      {isResettingAllBp ? 'Resetando...' : 'Confirmar Reset Global'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isResettingAllBp}
+                      onClick={() => setConfirmResetAllBp(false)}
+                      className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs rounded-lg"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetAllBp(true)}
+                    className="px-3.5 py-1.5 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/40 font-bold text-xs rounded-xl shrink-0 active:scale-95 transition-all"
+                  >
+                    Resetar Passe de Todos
+                  </button>
+                )}
               </div>
             </div>
 
@@ -898,8 +1058,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <PokemonSearchPicker
                 selectedId={selectedPokedexId}
                 onSelect={(id) => setSelectedPokedexId(id)}
-                label="Pesquisar Qualquer Pokémon da Pokédex (1 a 1025) ou Entidades Míticas:"
-                allowBosses={true}
+                label="Pesquisar Qualquer Pokémon da Pokédex (1 a 1025):"
+                allowBosses={false}
               />
 
               <div className="grid grid-cols-2 gap-3">
@@ -1140,8 +1300,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
               <PokemonSearchPicker
                 selectedId={broadcastSpeciesId}
                 onSelect={(id) => setBroadcastSpeciesId(id)}
-                label="Espécie do Pokémon para Encontro Global (Pesquise qualquer espécie da Pokédex #1 a #1025 ou Míticos):"
-                allowBosses={true}
+                label="Espécie do Pokémon para Encontro Global (Pokédex #1 a #1025):"
+                allowBosses={false}
               />
 
               <div className="grid grid-cols-2 gap-3">
@@ -1573,8 +1733,8 @@ export const AdminPanelModal: React.FC<AdminPanelModalProps> = ({
                       <PokemonSearchPicker
                         selectedId={missionRewardPokemonId}
                         onSelect={(id) => setMissionRewardPokemonId(id)}
-                        label="Pokémon da Recompensa (Pesquise qualquer espécie da Pokédex #1 a #1025):"
-                        allowBosses={true}
+                        label="Pokémon da Recompensa (Pokédex #1 a #1025):"
+                        allowBosses={false}
                       />
                       <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Nível do Pokémon:</label>

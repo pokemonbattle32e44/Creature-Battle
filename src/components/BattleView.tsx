@@ -28,9 +28,11 @@ import {
   revertMegaEvolution,
   applyTerastallization,
   revertTerastallization,
-  createPokemonInstance,
+  MEGA_DURATION_TURNS,
 } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
+import { getMegaConfigsForSpecies, getMegaShardKey } from '../utils/raidHelpers';
+import { ITEMS_DATABASE } from '../data/itemsData';
 import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
 import { DynamaxOverlay } from './DynamaxOverlay';
 import { TransformationOverlay, TransformationEvent } from './TransformationOverlay';
@@ -97,10 +99,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const [ballThrowing, setBallThrowing] = useState(false);
   const [shakesCount, setShakesCount] = useState(0);
 
-  // MissingNO Glitch sprite effect state
-  const [isPlayerGlitched, setIsPlayerGlitched] = useState(false);
-  const [isEnemyGlitched, setIsEnemyGlitched] = useState(false);
-
   // Attack & Intro animation states
   const [isIntroAnimating, setIsIntroAnimating] = useState(true);
   const [attackerLunge, setAttackerLunge] = useState<'player' | 'enemy' | null>(null);
@@ -108,9 +106,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
   // Move learning modal state
   const [pendingMove, setPendingMove] = useState<{ pokemonIndex: number; newMoveId: string } | null>(null);
 
-  // Defeat animation & Boss reveal states
+  // Defeat animation & transformation states
   const [faintingTarget, setFaintingTarget] = useState<'player' | 'enemy' | null>(null);
-  const [isRevealingBoss, setIsRevealingBoss] = useState<'ghost' | 'missingno' | null>(null);
   const [transformEvent, setTransformEvent] = useState<TransformationEvent | null>(null);
 
   const activePlayer = team[activePlayerIndex];
@@ -119,39 +116,45 @@ export const BattleView: React.FC<BattleViewProps> = ({
     setIsAnimating(true);
     setIsIntroAnimating(true);
 
+    // Ensure wild Mega encounters have a turn limit set
+    if (enemy.isMega && enemy.megaTurnsLeft === undefined) {
+      setEnemy((prev) => ({ ...prev, megaTurnsLeft: MEGA_DURATION_TURNS }));
+    }
+
+    // Auto-Mega-Evolve lead Pokémon if player selected Mega Form preference
+    let leadForLog = activePlayer;
+    if (activePlayer && activePlayer.preferMegaForm && !activePlayer.isMega && !activePlayer.isDynamax) {
+      const availMega = getAvailableMegaEvolution(activePlayer.pokedexId, activePlayer.heldItem, userInventory);
+      if (availMega) {
+        const megaLead = applyMegaEvolution(activePlayer, availMega);
+        leadForLog = megaLead;
+        setTeam((prev) => prev.map((pk, idx) => (idx === activePlayerIndex ? megaLead : pk)));
+        setMegaEvolvedThisBattle(true);
+      }
+    }
+
     // Initial battle intro log & cries
-    if (enemy.isDisguisedGhost) {
+    if (enemy.uncatchable && enemy.isMega) {
       soundEngine.playCry(enemy.pokedexId);
-      addLog(`⚠️ Um ${enemy.displayName} selvagem Nível ${enemy.level} apareceu! Uma névoa obscura o envolve e seu nível é anormalmente alto...`);
-    } else if (enemy.isDisguisedMissingNo) {
-      soundEngine.playGlitchSound();
-      addLog(`👾 Um ${enemy.displayName} selvagem Nível ${enemy.level} apareceu! Algo está errado no sistema... ele já deveria ter evoluído!`);
+      addLog(`👑 Um ${enemy.displayName} Nível ${enemy.level} apareceu! Ele desvia de Poké Bolas — derrote-o para obter sua Mega Stone!`);
     } else if (enemy.isShiny) {
       soundEngine.playLevelUp();
-      addLog(`✨ ¡RARO! Um ${enemy.displayName} SHINY de Nível ${enemy.level} apareceu! ✨`);
+      addLog(`✨ RARO! Um ${enemy.displayName} SHINY de Nível ${enemy.level} apareceu! ✨`);
     } else {
       addLog(`Um ${enemy.displayName} selvagem de Nível ${enemy.level} apareceu!`);
     }
 
-    if (enemy.pokedexId === 9999 || enemy.name.toLowerCase() === 'ghost' || enemy.isBossGhost) {
-      soundEngine.playGlitchSound();
-      addLog(`👻 O terrível GHOST manifestou-se! Ele roubou 2 ataques de ${activePlayer.displayName}!`);
-      if (activePlayer.moves.length > 0) {
-        if (activePlayer.moves[0]) activePlayer.moves[0].pp = 0;
-        if (activePlayer.moves[1]) activePlayer.moves[1].pp = 0;
-      }
-    }
-
-    // Play enemy cry on start
     soundEngine.playCry(enemy.pokedexId);
 
-    // Play player cry after 600ms
     const t1 = setTimeout(() => {
-      addLog(`Vai, ${activePlayer.displayName}!`);
-      soundEngine.playCry(activePlayer.pokedexId);
+      addLog(
+        leadForLog.isMega && activePlayer.preferMegaForm
+          ? `Vai, ${leadForLog.displayName}! (Forma Mega por ${MEGA_DURATION_TURNS} turnos)`
+          : `Vai, ${leadForLog.displayName}!`
+      );
+      soundEngine.playCry(leadForLog.pokedexId);
     }, 600);
 
-    // End intro sequence
     const t2 = setTimeout(() => {
       setIsIntroAnimating(false);
       setIsAnimating(false);
@@ -378,54 +381,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
     setIsAnimating(false);
   };
 
-  const triggerGhostReveal = async () => {
-    setIsAnimating(true);
-    setIsRevealingBoss('ghost');
-    soundEngine.playGlitchSound();
-    addLog(`💥 O ${enemy.displayName} caiu em batalha!`);
-    await delay(900);
-    soundEngine.playHit('super');
-    addLog(`⚠️ ESPERE! Uma névoa espectral negra e densa começa a se desprender do Pokémon!`);
-    await delay(1200);
-    soundEngine.playGlitchSound();
-    addLog(`👻 A ILUSÃO FOI DESTRUÍDA! O VERDADEIRO GHOST DAS LENDAS SE REVELOU!`);
-    await delay(1500);
-
-    const ghostBase = STARTERS_AND_POKEMON_DATABASE[9999] || STARTERS_AND_POKEMON_DATABASE[666];
-    const trueGhost = createPokemonInstance(ghostBase, 100);
-    trueGhost.isBossGhost = true;
-    trueGhost.displayName = 'GHOST (Lenda Sombria)';
-    setEnemy(trueGhost);
-    setIsRevealingBoss(null);
-    soundEngine.playCry(9999);
-    addLog(`👁️ PREPARE-SE! O GHOST não pode ser derrotado normalmente e só pode ser capturado com a MASTER BOLA!`);
-    setIsAnimating(false);
-  };
-
-  const triggerMissingNoReveal = async () => {
-    setIsAnimating(true);
-    setIsRevealingBoss('missingno');
-    soundEngine.playGlitchSound();
-    addLog(`💥 O ${enemy.displayName} colapsou em combate!`);
-    await delay(900);
-    soundEngine.playHit('critical');
-    addLog(`👾 ERRO CRÍTICO NA REALIDADE: 0x000000FF CORRUPTED MEMORY STREAM...`);
-    await delay(1200);
-    soundEngine.playGlitchSound();
-    addLog(`💾 A MATRIX DO JOGO SE ROMPEU! O CÓDIGO FONTE REVELOU O MISSINGNO.!`);
-    await delay(1500);
-
-    const missingNoBase = STARTERS_AND_POKEMON_DATABASE[0];
-    const trueMissingNo = createPokemonInstance(missingNoBase, 100);
-    trueMissingNo.isBossMissingNo = true;
-    trueMissingNo.displayName = 'MissingNO. (Glitch Dimensional)';
-    setEnemy(trueMissingNo);
-    setIsRevealingBoss(null);
-    soundEngine.playCry(0);
-    addLog(`👾 MISSINGNO. SE MATERIALIZOU! ELE É INVENCÍVEL E SÓ PODE SER CAPTURADO COM A MASTER BOLA!`);
-    setIsAnimating(false);
-  };
-
   const executeAttack = async (
     pIndex: number,
     attackerType: 'player' | 'enemy',
@@ -509,22 +464,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
     soundEngine.playCry(attacker.pokedexId);
     soundEngine.playHit(move.category === 'special' ? 'super' : 'physical');
 
-    // MissingNO attack glitches defender sprite
-    if (attacker.pokedexId === 0 || attacker.name.toLowerCase() === 'missingno' || attacker.isBossMissingNo) {
-      soundEngine.playGlitchSound();
-      if (isPlayerAttacker) {
-        setIsEnemyGlitched(true);
-      } else {
-        setIsPlayerGlitched(true);
-      }
-      addLog(`⚡ O ataque do MissingNO. corrompeu os gráficos de ${defender.displayName}!`);
-    }
-
     // Reset animations after attack completes
     setTimeout(() => {
       setAttackerLunge(null);
-      setIsEnemyGlitched(false);
-      setIsPlayerGlitched(false);
     }, 900);
 
     // Handle Weather moves
@@ -650,13 +592,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
       addLog(`🛡️ O Disfarce de ${defender.displayName} se rompeu ao absorver o impacto! Mimikyu sofreu ${disguiseBreakDmg} HP e revelou sua Forma Desmascarada (Busted)! A partir de agora ele receberá dano normalmente.`);
     }
 
-    // MissingNO Invincibility block
-    if (defender.pokedexId === 0 || defender.name.toLowerCase() === 'missingno' || defender.ability === 'Invincible' || defender.isBossMissingNo) {
-      result.damage = 0;
-      soundEngine.playGlitchSound();
-      addLog(`👾 MissingNO. é invencível! O ataque se desfez no erro de código da matrix!`);
-    }
-
     // Focus Sash / Sturdy survival
     if (
       defender.currentHp === defender.maxHp &&
@@ -711,18 +646,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
       if (isPlayerAttacker) {
         setEnemy((prev) => ({ ...prev, currentHp: newDefenderHp }));
         if (newDefenderHp <= 0) {
-          // Check for Epic Disguised Boss Reveals!
-          if (enemy.isDisguisedGhost) {
-            await delay(400);
-            await triggerGhostReveal();
-            return false;
-          }
-          if (enemy.isDisguisedMissingNo) {
-            await delay(400);
-            await triggerMissingNoReveal();
-            return false;
-          }
-
           // Trigger smooth defeat animation and keep enemy fallen until battle ends
           setFaintingTarget('enemy');
           soundEngine.playCry(enemy.pokedexId);
@@ -955,16 +878,43 @@ export const BattleView: React.FC<BattleViewProps> = ({
     // Decrement Dynamax turn counter for player (reverts after 3 turns)
     setTeam((prev) => {
       const curr = prev[activePlayerIndex];
-      if (!curr || !curr.isDynamax) return prev;
-      const nextTurns = (curr.dynamaxTurnsLeft ?? 1) - 1;
-      const copy = [...prev];
-      if (nextTurns <= 0) {
-        copy[activePlayerIndex] = revertDynamax(curr);
-        addLog(`☁️ A energia Dynamax de ${curr.displayName} se dissipou e ele voltou ao tamanho normal!`);
-      } else {
-        copy[activePlayerIndex] = { ...curr, dynamaxTurnsLeft: nextTurns };
+      if (!curr) return prev;
+      let next = curr;
+      if (curr.isDynamax) {
+        const nextTurns = (curr.dynamaxTurnsLeft ?? 1) - 1;
+        if (nextTurns <= 0) {
+          next = revertDynamax(curr);
+          addLog(`☁️ A energia Dynamax de ${curr.displayName} se dissipou e ele voltou ao tamanho normal!`);
+        } else {
+          next = { ...curr, dynamaxTurnsLeft: nextTurns };
+        }
       }
+      if (next.isMega) {
+        const nextMegaTurns = (next.megaTurnsLeft ?? MEGA_DURATION_TURNS) - 1;
+        if (nextMegaTurns <= 0) {
+          const oldMegaName = next.displayName;
+          next = revertMegaEvolution(next);
+          addLog(`⚡ A Mega Evolução de ${oldMegaName} terminou e ele voltou à forma normal!`);
+        } else {
+          next = { ...next, megaTurnsLeft: nextMegaTurns };
+        }
+      }
+      if (next === curr) return prev;
+      const copy = [...prev];
+      copy[activePlayerIndex] = next;
       return copy;
+    });
+
+    // Decrement Mega turn counter for enemy Mega bosses (reverts after 5 turns)
+    setEnemy((prev) => {
+      if (!prev.isMega || prev.currentHp <= 0) return prev;
+      const nextMegaTurns = (prev.megaTurnsLeft ?? MEGA_DURATION_TURNS) - 1;
+      if (nextMegaTurns <= 0) {
+        const oldMegaName = prev.displayName;
+        addLog(`⚡ A Mega Evolução de ${oldMegaName} terminou e ele voltou à forma normal!`);
+        return revertMegaEvolution(prev);
+      }
+      return { ...prev, megaTurnsLeft: nextMegaTurns };
     });
   };
 
@@ -1068,12 +1018,58 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }
       }
     }
+    // Guaranteed item drops on defeat (e.g., Mega Sableye drops Sablenite + Key Stone)
+    let updatedInv = { ...userInventory };
+    let inventoryChanged = false;
+    if (enemy.dropItemOnDefeat) {
+      updatedInv[enemy.dropItemOnDefeat] = (updatedInv[enemy.dropItemOnDefeat] || 0) + 1;
+      inventoryChanged = true;
+      addLog(`💎 ${enemy.displayName} deixou cair 1x ${enemy.dropItemOnDefeat.replace(/_/g, ' ').toUpperCase()}!`);
+    }
+    if (enemy.grantKeyStoneOnDefeat && !(updatedInv['key_stone'] > 0)) {
+      updatedInv['key_stone'] = 1;
+      inventoryChanged = true;
+      addLog(`✨ Você também recebeu 1x Mega Bracelete (Key Stone)!`);
+    }
+
+    // Boosted Mega shard drop when battling against OR with a Pokémon that has a Mega Evolution (fragments only)
+    const rollSpeciesMegaDrop = (speciesId: number, isEnemySource: boolean) => {
+      const megas = getMegaConfigsForSpecies(speciesId);
+      if (megas.length === 0) return;
+      const chosen = megas[Math.floor(Math.random() * megas.length)];
+      const stoneId = chosen.requiredMegaStone;
+      if (enemy.dropItemOnDefeat === stoneId) return;
+      const alreadyOwnsStone = (updatedInv[stoneId] || 0) > 0;
+      const stoneLabel = ITEMS_DATABASE[stoneId]?.name || stoneId.replace(/_/g, ' ');
+
+      const shardChance = Math.min(
+        isEnemySource ? 0.7 : 0.6,
+        (isEnemySource ? (alreadyOwnsStone ? 0.18 : 0.35) : alreadyOwnsStone ? 0.15 : 0.28) * eventItemDropMult
+      );
+
+      if (Math.random() < shardChance) {
+        const shardKey = getMegaShardKey(stoneId);
+        updatedInv[shardKey] = (updatedInv[shardKey] || 0) + 1;
+        inventoryChanged = true;
+        addLog(
+          isEnemySource
+            ? `✨ ${enemy.displayName} deixou cair 1x Fragmento de ${stoneLabel}!`
+            : `✨ Por batalhar com ${player.displayName}, você ganhou 1x Fragmento de ${stoneLabel}!`
+        );
+      }
+    };
+
+    rollSpeciesMegaDrop(enemy.pokedexId, true);
+    if (player.pokedexId !== enemy.pokedexId) {
+      rollSpeciesMegaDrop(player.pokedexId, false);
+    }
+
     const baseDropChance = 0.25;
     if (Math.random() < Math.min(0.85, baseDropChance * eventItemDropMult)) {
       const dropPool = ['poke_ball', 'great_ball', 'potion', 'super_potion', 'revive', 'rare_candy'];
       const chosenItem = dropPool[Math.floor(Math.random() * dropPool.length)];
-      const updatedInv = { ...userInventory, [chosenItem]: (userInventory[chosenItem] || 0) + 1 };
-      onUpdateInventory(updatedInv);
+      updatedInv[chosenItem] = (updatedInv[chosenItem] || 0) + 1;
+      inventoryChanged = true;
       const itemNamePt: Record<string, string> = {
         poke_ball: 'Poké Bola',
         great_ball: 'Grande Bola',
@@ -1083,6 +1079,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
         rare_candy: 'Doce Raro',
       };
       addLog(`🎁 O Pokémon selvagem derrubou 1x ${itemNamePt[chosenItem] || chosenItem}!`);
+    }
+    if (inventoryChanged) {
+      onUpdateInventory(updatedInv);
     }
 
     updatedTeam[activePlayerIndex] = player;
@@ -1144,60 +1143,21 @@ export const BattleView: React.FC<BattleViewProps> = ({
     setBattleMenu('main');
     setBallThrowing(true);
 
+    // Uncatchable encounter (e.g., Battle Pass Mega Sableye): deflects any Poké Ball with zero effect and does NOT consume it
+    if (enemy.uncatchable) {
+      soundEngine.playBallThrow();
+      await delay(500);
+      soundEngine.playHit('notVery');
+      setBallThrowing(false);
+      setShakesCount(0);
+      addLog(`🛡️ ${enemy.displayName} desviou da Poké Bola! Não houve efeito nenhum — derrote-o para obter sua Mega Stone!`);
+      setIsAnimating(false);
+      return;
+    }
+
     // Consume item
     const newInv = { ...userInventory, [ballItemId]: userInventory[ballItemId] - 1 };
     onUpdateInventory(newInv);
-
-    // Disguised Boss block: must be defeated to reveal true form before capture
-    if (enemy.isDisguisedGhost || enemy.isDisguisedMissingNo) {
-      addLog(`Você arremessou a Pokébola...`);
-      soundEngine.playBallThrow();
-      await delay(800);
-      addLog(`⚡ O Pokémon disfarçado se desvencilhou da Pokébola com uma energia anormal! Você deve derrotá-lo em combate primeiro para revelar sua verdadeira identidade!`);
-      soundEngine.playHit('notVery');
-      setBallThrowing(false);
-      setShakesCount(0);
-      await delay(1200);
-      const enemyMove = enemy.moves[0];
-      await executeAttack(activePlayerIndex, 'enemy', enemyMove ? enemyMove.moveId : 'tackle', false);
-      setIsAnimating(false);
-      return;
-    }
-
-    const isMissingNo = enemy.pokedexId === 0 || enemy.name.toLowerCase() === 'missingno' || enemy.isBossMissingNo;
-    const isGhostBoss = enemy.pokedexId === 9999 || enemy.name.toLowerCase() === 'ghost' || enemy.isBossGhost;
-
-    if (isMissingNo && ballItemId !== 'master_ball') {
-      addLog(`Você arremessou a Pokébola...`);
-      soundEngine.playBallThrow();
-      await delay(800);
-      addLog(`👾 O MissingNO. corrompeu os bytes da Pokébola! Apenas a MASTER BOLA pode aprisionar o erro dimensional!`);
-      soundEngine.playGlitchSound();
-      soundEngine.playHit('notVery');
-      setBallThrowing(false);
-      setShakesCount(0);
-      await delay(1200);
-      const enemyMove = enemy.moves[0];
-      await executeAttack(activePlayerIndex, 'enemy', enemyMove ? enemyMove.moveId : 'tackle', false);
-      setIsAnimating(false);
-      return;
-    }
-
-    if (isGhostBoss && ballItemId !== 'master_ball') {
-      addLog(`Você arremessou a Pokébola...`);
-      soundEngine.playBallThrow();
-      await delay(800);
-      addLog(`👻 A aura mortal do GHOST estilhaçou a Pokébola! Apenas a MASTER BOLA possui o poder arcano para aprisioná-lo!`);
-      soundEngine.playGlitchSound();
-      soundEngine.playHit('notVery');
-      setBallThrowing(false);
-      setShakesCount(0);
-      await delay(1200);
-      const enemyMove = enemy.moves[0];
-      await executeAttack(activePlayerIndex, 'enemy', enemyMove ? enemyMove.moveId : 'tackle', false);
-      setIsAnimating(false);
-      return;
-    }
 
     const ballMult = ballItemId === 'master_ball' ? 255 : ballItemId === 'ultra_ball' ? 2.0 : ballItemId === 'great_ball' ? 1.5 : 1.0;
     addLog(`Você arremessou uma ${ballItemId.replace(/_/g, ' ').toUpperCase()}!`);
@@ -1238,8 +1198,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
         return cleaned;
       });
 
+      let cleanedEnemy = enemy;
+      if (cleanedEnemy.isDynamax) cleanedEnemy = revertDynamax(cleanedEnemy);
+      if (cleanedEnemy.isMega) cleanedEnemy = revertMegaEvolution(cleanedEnemy);
+      if (cleanedEnemy.isTerastallized) cleanedEnemy = revertTerastallization(cleanedEnemy);
+
       await delay(1500);
-      onWinBattle(finalCleanTeam, catchPrize, enemy);
+      onWinBattle(finalCleanTeam, catchPrize, cleanedEnemy);
     } else {
       addLog(`Ah não! O ${enemy.displayName} escapou da Poké Bola!`);
       await delay(1000);
@@ -1253,28 +1218,32 @@ export const BattleView: React.FC<BattleViewProps> = ({
   // Switch Active Pokémon
   const handleSwitchPokemon = (idx: number) => {
     if (idx === activePlayerIndex || team[idx].currentHp <= 0) return;
+    const updated = [...team];
     // Switching out reverts Dynamax (official rule)
-    if (team[activePlayerIndex]?.isDynamax) {
-      const updated = [...team];
+    if (updated[activePlayerIndex]?.isDynamax) {
       updated[activePlayerIndex] = revertDynamax(updated[activePlayerIndex]);
-      setTeam(updated);
     }
+    let switched = updated[idx];
+    // Auto-Mega-Evolve on switch-in if player selected Mega Form preference
+    if (switched && switched.preferMegaForm && !switched.isMega && !switched.isDynamax && !megaEvolvedThisBattle) {
+      const availMega = getAvailableMegaEvolution(switched.pokedexId, switched.heldItem, userInventory);
+      if (availMega) {
+        switched = applyMegaEvolution(switched, availMega);
+        updated[idx] = switched;
+        setMegaEvolvedThisBattle(true);
+      }
+    }
+    setTeam(updated);
     setIsDynamaxPending(false);
     setIsMegaPending(false);
     setFaintingTarget((prev) => (prev === 'player' ? null : prev));
-    soundEngine.playCry(team[idx].pokedexId);
+    soundEngine.playCry(switched.pokedexId);
     setActivePlayerIndex(idx);
-    const switched = team[idx];
-    addLog(`Vai, ${switched.displayName}! Assuma a batalha!`);
-
-    if (enemy.pokedexId === 9999 || enemy.name.toLowerCase() === 'ghost') {
-      addLog(`👻 GHOST roubou 2 ataques de ${switched.displayName}!`);
-      soundEngine.playGlitchSound();
-      if (switched.moves.length > 0) {
-        if (switched.moves[0]) switched.moves[0].pp = 0;
-        if (switched.moves[1]) switched.moves[1].pp = 0;
-      }
-    }
+    addLog(
+      switched.isMega && switched.megaTurnsLeft === MEGA_DURATION_TURNS
+        ? `Vai, ${switched.displayName}! (Forma Mega por ${MEGA_DURATION_TURNS} turnos)`
+        : `Vai, ${switched.displayName}! Assuma a batalha!`
+    );
 
     setBattleMenu('main');
   };
@@ -1337,6 +1306,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
             <div className="flex justify-between items-center text-xs font-bold mb-1">
               <div className="flex items-center gap-1.5 flex-wrap truncate">
                 <span className="capitalize text-white font-extrabold">{enemy.displayName}</span>
+                {enemy.isMega && (
+                  <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-gradient-to-r from-pink-500 to-purple-600 text-white">
+                    MEGA {enemy.megaTurnsLeft ?? MEGA_DURATION_TURNS}T
+                  </span>
+                )}
                 <RarityBadge
                   pokedexId={enemy.pokedexId}
                   isRestricted={enemy.isRestricted}
@@ -1421,45 +1395,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   : enemy.currentHp <= 0
                   ? 'animate-faint-stay'
                   : ''
-              } ${
-                isRevealingBoss === 'ghost' ? 'animate-ghost-reveal' : ''
-              } ${isRevealingBoss === 'missingno' ? 'animate-missingno-reveal' : ''} ${
-                isEnemyGlitched ? 'missingno-glitch-victim' : ''
-              } ${
-                enemy.pokedexId === 0 || enemy.name.toLowerCase() === 'missingno' || enemy.isBossMissingNo ? 'missingno-pixel-glitch' : ''
-              } ${
-                enemy.pokedexId === 9999 || enemy.name.toLowerCase() === 'ghost' || enemy.isBossGhost ? 'ghost-aura' : ''
-              } ${enemy.isTerastallized ? 'drop-shadow-[0_0_15px_rgba(56,189,248,0.7)]' : ''}`}
+              } ${enemy.isTerastallized ? 'drop-shadow-[0_0_15px_rgba(56,189,248,0.7)]' : ''} ${
+                enemy.isMega ? 'drop-shadow-[0_0_18px_rgba(236,72,153,0.75)]' : ''
+              }`}
             />
           </div>
         </div>
-
-        {/* Epic Boss Transformation Atmosphere Overlay */}
-        {isRevealingBoss && (
-          <div className="absolute inset-0 z-30 pointer-events-none flex flex-col items-center justify-center backdrop-blur-sm transition-all duration-500 animate-pulse">
-            {isRevealingBoss === 'ghost' ? (
-              <div className="text-center p-6 bg-purple-950/80 border-2 border-purple-500 rounded-3xl shadow-2xl shadow-purple-950">
-                <span className="text-3xl sm:text-4xl animate-bounce block mb-2">👻</span>
-                <h3 className="text-lg sm:text-2xl font-black text-purple-200 uppercase tracking-widest animate-pulse">
-                  ILUSÃO QUEBRADA!
-                </h3>
-                <p className="text-xs sm:text-sm text-purple-300 font-mono mt-1">
-                  O VERDADEIRO GHOST EMERGIU DAS TREVAS!
-                </p>
-              </div>
-            ) : (
-              <div className="text-center p-6 bg-slate-950/90 border-2 border-cyan-400 rounded-3xl shadow-2xl shadow-cyan-950">
-                <span className="text-3xl sm:text-4xl animate-bounce block mb-2">👾</span>
-                <h3 className="text-lg sm:text-2xl font-black text-cyan-300 uppercase tracking-widest font-mono">
-                  FATAL SYSTEM GLITCH: 0x00
-                </h3>
-                <p className="text-xs sm:text-sm text-pink-400 font-mono mt-1">
-                  MISSINGNO. INVADIU A REALIDADE!
-                </p>
-              </div>
-            )}
-          </div>
-        )}
 
         {/* 2. PLAYER POKEMON SECTION (BOTTOM LEFT) */}
         <div className="flex justify-between items-end gap-4 mt-4">
@@ -1474,7 +1415,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
             {activePlayer.isMega && (
               <div className="absolute -top-3 z-30 flex items-center gap-1 bg-purple-950/90 border border-pink-400 px-2 py-0.5 rounded-full shadow-lg shadow-pink-500/50">
                 <Zap className="w-3.5 h-3.5 text-pink-400 animate-pulse" />
-                <span className="text-[9px] font-black uppercase text-pink-200">MEGA</span>
+                <span className="text-[9px] font-black uppercase text-pink-200">
+                  MEGA {activePlayer.megaTurnsLeft ?? MEGA_DURATION_TURNS}T
+                </span>
               </div>
             )}
             {activePlayer.isDynamax && (
@@ -1512,10 +1455,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     : activePlayer.currentHp <= 0
                     ? 'animate-faint-stay'
                     : ''
-                } ${isPlayerGlitched ? 'missingno-glitch-victim' : ''} ${
-                  activePlayer.pokedexId === 0 || activePlayer.name.toLowerCase() === 'missingno' ? 'missingno-pixel-glitch' : ''
-                } ${
-                  activePlayer.pokedexId === 9999 || activePlayer.name.toLowerCase() === 'ghost' ? 'ghost-aura' : ''
                 } ${isTeraShining || activePlayer.isTerastallized ? 'drop-shadow-[0_0_20px_rgba(56,189,248,0.8)] filter brightness-110' : ''} ${
                   isMegaAura || activePlayer.isMega ? 'drop-shadow-[0_0_20px_rgba(236,72,153,0.8)] filter contrast-110' : ''
                 }`}
@@ -1535,7 +1474,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 )}
                 {activePlayer.isMega && (
                   <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-gradient-to-r from-pink-500 to-purple-600 text-white">
-                    MEGA
+                    MEGA {activePlayer.megaTurnsLeft ?? MEGA_DURATION_TURNS}T
                   </span>
                 )}
                 {activePlayer.isTerastallized && (

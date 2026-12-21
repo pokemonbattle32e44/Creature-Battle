@@ -16,6 +16,40 @@ import { getMaxMoveMeta } from '../data/dynamax';
 import { getTypeEffectiveness } from '../data/typeChart';
 import { STARTERS_AND_POKEMON_DATABASE, getSpriteUrls } from '../data/startersAndPokemon';
 import { getPokemonClassification } from '../data/nationalPokedex';
+import { ALL_POKEMON_NAMES } from '../data/pokemonNames';
+
+export const MEGA_DURATION_TURNS = 5;
+
+export function isRemovedSpecialPokemon(pkmn?: any): boolean {
+  if (!pkmn || typeof pkmn !== 'object') return false;
+  const id = Number(pkmn.pokedexId ?? pkmn.id);
+  const name = String(pkmn.name || '').toLowerCase().trim();
+  const displayName = String(pkmn.displayName || '').toLowerCase().trim();
+  return (
+    id === 0 ||
+    id === 9999 ||
+    name === 'ghost' ||
+    name === 'missingno' ||
+    displayName === 'ghost' ||
+    displayName.startsWith('ghost (') ||
+    displayName === 'missingno.' ||
+    displayName.startsWith('missingno.') ||
+    Boolean(pkmn.isBossGhost) ||
+    Boolean(pkmn.isBossMissingNo)
+  );
+}
+
+export function stripRemovedPokemon<T>(list?: T[]): { cleaned: T[]; removedCount: number } {
+  if (!Array.isArray(list)) return { cleaned: [], removedCount: 0 };
+  const cleaned = list.filter((p) => p && !isRemovedSpecialPokemon(p));
+  return { cleaned, removedCount: list.length - cleaned.length };
+}
+
+export function stripRemovedDexIds(ids?: number[]): { cleaned: number[]; removedCount: number } {
+  if (!Array.isArray(ids)) return { cleaned: [], removedCount: 0 };
+  const cleaned = ids.filter((id) => id !== 0 && id !== 9999);
+  return { cleaned, removedCount: ids.length - cleaned.length };
+}
 
 // Official 25 Pokémon Natures Table (+10% / -10%)
 export const NATURES_TABLE: Record<
@@ -132,8 +166,8 @@ export function createPokemonInstance(
   // Random Nature
   const nature: PokemonNature = ALL_NATURES[Math.floor(Math.random() * ALL_NATURES.length)];
   
-  // High IVs for restricted/boss/shinies, random for regular
-  const ivs: IVs = (isShiny || baseData.isRestricted || baseData.id === 0 || baseData.id === 9999 || baseData.name === 'ghost')
+  // High IVs for restricted/shinies, random for regular
+  const ivs: IVs = (isShiny || baseData.isRestricted)
     ? generateMaxIVs()
     : generateRandomIVs();
   
@@ -259,41 +293,11 @@ export function createPokemonInstance(
     };
   });
 
-  if (baseData.id === 0 || baseData.name === 'missingno') {
-    const allMoveKeys = Object.keys(MOVES_DATABASE);
-    const shuffled = [...allMoveKeys].sort(() => 0.5 - Math.random());
-    movesInstances = shuffled.slice(0, 4).map((mId) => {
-      const mData = getMove(mId);
-      return {
-        moveId: mId,
-        pp: mData.pp,
-        maxPp: mData.maxPp,
-      };
-    });
-  } else if (baseData.id === 9999 || baseData.name === 'ghost') {
-    const ghostMoves = ['steal_curse', 'shadow_ball', 'dark_pulse', 'night_shade'];
-    movesInstances = ghostMoves.map((mId) => {
-      const mData = getMove(mId);
-      return {
-        moveId: mId,
-        pp: mData.pp,
-        maxPp: mData.maxPp,
-      };
-    });
-  }
-
   const expCurrent = Math.pow(level, 3);
   const expToNext = Math.pow(level + 1, 3);
 
-  // If shiny, use shiny sprite URLs (or base sprites for special boss/glitch pokemon)
-  let sprites = baseData.sprites;
-  if (isShiny) {
-    if (baseData.id === 0 || baseData.id === 9999 || baseData.name === 'missingno' || baseData.name === 'ghost') {
-      sprites = { ...baseData.sprites };
-    } else {
-      sprites = getSpriteUrls(baseData.id, baseData.name, true);
-    }
-  }
+  // If shiny, use shiny sprite URLs
+  const sprites = isShiny ? getSpriteUrls(baseData.id, baseData.name, true) : baseData.sprites;
 
   return {
     instanceId: generateInstanceId(),
@@ -363,12 +367,9 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
   if (!pkmn || typeof pkmn !== 'object') return pkmn;
   const id = pkmn.pokedexId ?? pkmn.id ?? 1;
   const baseData = STARTERS_AND_POKEMON_DATABASE[id] || null;
-  const isSpecial = id === 0 || id === 9999 || pkmn.name === 'missingno' || pkmn.name === 'ghost';
 
   let sprites = pkmn.sprites;
-  if (isSpecial) {
-    sprites = getSpriteUrls(id, pkmn.name || (id === 0 ? 'missingno' : 'ghost'), false);
-  } else if (!sprites || !sprites.front) {
+  if (!sprites || !sprites.front) {
     sprites = getSpriteUrls(id, pkmn.name || 'pokemon', pkmn.isShiny);
   }
 
@@ -379,11 +380,18 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
 
   const maxHp = pkmn.maxHp || (baseData ? calculateStat(baseData.baseStats.hp, pkmn.level || 1, true, ivs.hp, evs.hp) : 50);
 
+  const officialName = id >= 1 && id <= 1025 ? ALL_POKEMON_NAMES[id] : undefined;
+  const rawDisplayName = typeof pkmn.displayName === 'string' ? pkmn.displayName.trim() : '';
+  const isPlaceholderName = !rawDisplayName || /^pok[eé]mon\s*#\d+$/i.test(rawDisplayName);
+  const resolvedDisplayName = !isPlaceholderName
+    ? rawDisplayName
+    : officialName || baseData?.displayName || (pkmn.name ? pkmn.name.charAt(0).toUpperCase() + pkmn.name.slice(1) : `Pokémon #${id}`);
+
   return {
     instanceId: pkmn.instanceId || generateInstanceId(),
     pokedexId: id,
-    name: pkmn.name || baseData?.name || 'pokemon',
-    displayName: pkmn.displayName || baseData?.displayName || (pkmn.name ? pkmn.name.charAt(0).toUpperCase() + pkmn.name.slice(1) : `Pokémon #${id}`),
+    name: pkmn.name && !/^pokemon-\d+$/i.test(pkmn.name) ? pkmn.name : baseData?.name || (officialName ? officialName.toLowerCase() : 'pokemon'),
+    displayName: resolvedDisplayName,
     level: pkmn.level || 1,
     currentHp: typeof pkmn.currentHp === 'number' ? pkmn.currentHp : maxHp,
     maxHp: maxHp,
@@ -431,7 +439,12 @@ export function normalizePokemonInstance(pkmn: any): PokemonInstance {
     isTerastallized: !!pkmn.isTerastallized,
     isMega: !!pkmn.isMega,
     megaFormId: pkmn.megaFormId,
+    megaTurnsLeft: pkmn.megaTurnsLeft,
+    preferMegaForm: !!pkmn.preferMegaForm,
     originalFormBeforeMega: pkmn.originalFormBeforeMega,
+    uncatchable: !!pkmn.uncatchable,
+    dropItemOnDefeat: pkmn.dropItemOnDefeat,
+    grantKeyStoneOnDefeat: !!pkmn.grantKeyStoneOnDefeat,
     canDynamax: !!pkmn.canDynamax,
     isGigantamax: !!pkmn.isGigantamax,
     isTitan: !!pkmn.isTitan,
@@ -788,6 +801,7 @@ export function applyMegaEvolution(pokemon: PokemonInstance, megaConfig: MegaEvo
     },
     isMega: true,
     megaFormId: megaConfig.id,
+    megaTurnsLeft: MEGA_DURATION_TURNS,
     originalFormBeforeMega,
   };
 }
@@ -819,6 +833,7 @@ export function revertMegaEvolution(pokemon: PokemonInstance): PokemonInstance {
     sprites: { ...orig.sprites },
     isMega: false,
     megaFormId: undefined,
+    megaTurnsLeft: undefined,
     originalFormBeforeMega: undefined,
   };
 }

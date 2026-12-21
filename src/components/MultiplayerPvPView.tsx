@@ -19,12 +19,12 @@ import {
 } from 'lucide-react';
 import { PokemonInstance } from '../types/pokemon';
 import { UserCloudData, db, syncUserToCloud, addSystemLog, sanitizeData } from '../utils/firebase';
-import { doc, onSnapshot, setDoc, updateDoc, deleteDoc, collection } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, updateDoc, deleteDoc, collection, query, where, limit } from 'firebase/firestore';
 import { soundEngine } from '../utils/soundEngine';
 import { getMove } from '../data/movesData';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
 import { useSpriteStyle, getPokemonDisplaySprite, getPokemonFallbackSprite } from '../utils/spriteStyle';
-import { calculateDamage, getEffectiveStat, normalizePokemonInstance, applyMegaEvolution } from '../utils/pokemonCalc';
+import { calculateDamage, getEffectiveStat, normalizePokemonInstance, applyMegaEvolution, revertMegaEvolution, MEGA_DURATION_TURNS } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
 import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
 import { DynamaxOverlay } from './DynamaxOverlay';
@@ -101,7 +101,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
   useEffect(() => {
     if (activeBattleId) return;
 
-    const battlesRef = collection(db, 'pvp_battles');
+    const battlesRef = query(collection(db, 'pvp_battles'), where('status', '==', 'waiting'), limit(20));
     const unsub = onSnapshot(
       battlesRef,
       (snap) => {
@@ -248,6 +248,14 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
       const battleRef = doc(db, 'pvp_battles', code);
 
       const normalizedTeam = userCloudProfile.team.map(normalizePokemonInstance);
+      let leadAutoMega = false;
+      if (normalizedTeam[0]?.preferMegaForm && !normalizedTeam[0].isMega && !normalizedTeam[0].isDynamax) {
+        const availMega = getAvailableMegaEvolution(normalizedTeam[0].pokedexId, normalizedTeam[0].heldItem, userInventory);
+        if (availMega) {
+          normalizedTeam[0] = applyMegaEvolution(normalizedTeam[0], availMega);
+          leadAutoMega = true;
+        }
+      }
 
       const initialDoc: BattleStateDoc = {
         id: code,
@@ -259,6 +267,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
         hostTeam: normalizedTeam,
         hostActiveIndex: 0,
         hostAction: null,
+        hostMegaUsed: leadAutoMega,
 
         guestUid: '',
         guestNickname: '',
@@ -302,6 +311,14 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
       setStatusMessage(`Entrando na sala de ${room.hostNickname}...`);
       const battleRef = doc(db, 'pvp_battles', room.id);
       const normalizedTeam = userCloudProfile.team.map(normalizePokemonInstance);
+      let guestAutoMega = false;
+      if (normalizedTeam[0]?.preferMegaForm && !normalizedTeam[0].isMega && !normalizedTeam[0].isDynamax) {
+        const availMega = getAvailableMegaEvolution(normalizedTeam[0].pokedexId, normalizedTeam[0].heldItem, userInventory);
+        if (availMega) {
+          normalizedTeam[0] = applyMegaEvolution(normalizedTeam[0], availMega);
+          guestAutoMega = true;
+        }
+      }
 
       const payload = {
         guestUid: userCloudProfile.uid || 'anon',
@@ -310,6 +327,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
         guestElo: userCloudProfile.elo || 1000,
         guestTeam: normalizedTeam as any,
         guestActiveIndex: 0,
+        guestMegaUsed: guestAutoMega,
         status: 'in_progress',
         logs: [`${userCloudProfile.nickname || 'Treinador Convidado'} entrou no duelo contra ${room.hostNickname}!`],
       };
@@ -340,6 +358,14 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
       const battleRef = doc(db, 'pvp_battles', code);
 
       const normalizedTeam = userCloudProfile.team.map(normalizePokemonInstance);
+      let guestAutoMega = false;
+      if (normalizedTeam[0]?.preferMegaForm && !normalizedTeam[0].isMega && !normalizedTeam[0].isDynamax) {
+        const availMega = getAvailableMegaEvolution(normalizedTeam[0].pokedexId, normalizedTeam[0].heldItem, userInventory);
+        if (availMega) {
+          normalizedTeam[0] = applyMegaEvolution(normalizedTeam[0], availMega);
+          guestAutoMega = true;
+        }
+      }
 
       const payload = {
         guestUid: userCloudProfile.uid || 'anon',
@@ -348,6 +374,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
         guestElo: userCloudProfile.elo || 1000,
         guestTeam: normalizedTeam as any,
         guestActiveIndex: 0,
+        guestMegaUsed: guestAutoMega,
         status: 'in_progress',
         logs: [`${userCloudProfile.nickname || 'Treinador Convidado'} entrou na sala privada #${code}!`],
       };
@@ -552,23 +579,39 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
       executeAttack(guestTeam, guestActiveIdx, hostTeam, hostActiveIdx, guestAct.moveId!, data.guestNickname);
     }
 
-    // 2.5 End-of-turn Dynamax countdown & clear Max Guard
+    // 2.5 End-of-turn Dynamax & Mega countdown & clear Max Guard
     for (const [teamRef, activeIdx, ownerName] of [
       [hostTeam, hostActiveIdx, data.hostNickname],
       [guestTeam, guestActiveIdx, data.guestNickname],
     ] as const) {
-      const active = teamRef[activeIdx];
+      let active = teamRef[activeIdx];
       if (!active) continue;
       active.protected = false;
       if (active.currentHp <= 0 && active.isDynamax) {
-        teamRef[activeIdx] = revertDynamax(active);
+        active = revertDynamax(active);
+        teamRef[activeIdx] = active;
       } else if (active.isDynamax) {
         const nextTurns = (active.dynamaxTurnsLeft ?? 1) - 1;
         if (nextTurns <= 0) {
-          teamRef[activeIdx] = revertDynamax(active);
+          active = revertDynamax(active);
+          teamRef[activeIdx] = active;
           logs.push(`☁️ A energia Dynamax de ${active.displayName} (${ownerName}) terminou!`);
         } else {
           active.dynamaxTurnsLeft = nextTurns;
+        }
+      }
+      if (active.currentHp <= 0 && active.isMega) {
+        active = revertMegaEvolution(active);
+        teamRef[activeIdx] = active;
+      } else if (active.isMega) {
+        const nextMegaTurns = (active.megaTurnsLeft ?? MEGA_DURATION_TURNS) - 1;
+        if (nextMegaTurns <= 0) {
+          const oldName = active.displayName;
+          active = revertMegaEvolution(active);
+          teamRef[activeIdx] = active;
+          logs.push(`⚡ A Mega Evolução de ${oldName} (${ownerName}) terminou!`);
+        } else {
+          active.megaTurnsLeft = nextMegaTurns;
         }
       }
     }
@@ -638,6 +681,14 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
 
       await syncUserToCloud(updated);
       onUpdateProfile(updated);
+
+      // Delete temporary finished battle document shortly after both players see the result
+      const finishedId = activeBattleId;
+      if (data.hostUid === userCloudProfile.uid && finishedId) {
+        setTimeout(() => {
+          deleteDoc(doc(db, 'pvp_battles', finishedId)).catch(() => {});
+        }, 6000);
+      }
     }
   };
 
@@ -1078,14 +1129,6 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                           : opponentActivePkmn.currentHp <= 0
                           ? 'animate-faint-stay'
                           : ''
-                      } ${
-                        opponentActivePkmn.pokedexId === 0 || opponentActivePkmn.name.toLowerCase() === 'missingno'
-                          ? 'missingno-pixel-glitch'
-                          : ''
-                      } ${
-                        opponentActivePkmn.pokedexId === 666 || opponentActivePkmn.name.toLowerCase() === 'ghost'
-                          ? 'ghost-aura'
-                          : ''
                       }`}
                     />
                   </div>
@@ -1138,14 +1181,6 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                           : myActivePkmn.currentHp <= 0
                           ? 'animate-faint-stay'
                           : ''
-                      } ${
-                        myActivePkmn.pokedexId === 0 || myActivePkmn.name.toLowerCase() === 'missingno'
-                          ? 'missingno-pixel-glitch'
-                          : ''
-                      } ${
-                        myActivePkmn.pokedexId === 666 || myActivePkmn.name.toLowerCase() === 'ghost'
-                          ? 'ghost-aura'
-                          : ''
                       }`}
                     />
                   </div>
@@ -1161,7 +1196,7 @@ export const MultiplayerPvPView: React.FC<MultiplayerPvPViewProps> = ({
                     </span>
                     {myActivePkmn?.isMega && (
                       <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-pink-500/30 text-pink-200">
-                        MEGA
+                        MEGA {myActivePkmn.megaTurnsLeft ?? MEGA_DURATION_TURNS}T
                       </span>
                     )}
                     {myActivePkmn?.isDynamax && (

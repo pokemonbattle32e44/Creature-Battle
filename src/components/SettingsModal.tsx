@@ -185,7 +185,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Pokémon Arena Battle
             </div>
             <div>Pokédex Nacional: 1025 Pokémon (Gerações 1 a 9) + Entidades Míticas.</div>
-            <div>Passe de Batalha com tema de Pikachu ativo na Temporada 1.</div>
+            <div>Passe de Batalha com tema de Sableye (Mega Sableye) ativo na Temporada 1.</div>
           </div>
         </div>
 

@@ -254,10 +254,9 @@ export interface PokemonInstance {
   heldItem?: string;
   ability: string;
   disguiseBroken?: boolean;
-  isDisguisedGhost?: boolean;
-  isDisguisedMissingNo?: boolean;
-  isBossGhost?: boolean;
-  isBossMissingNo?: boolean;
+  uncatchable?: boolean;
+  dropItemOnDefeat?: string;
+  grantKeyStoneOnDefeat?: boolean;
   sprites: {
     front: string;
     back: string;
@@ -287,6 +286,8 @@ export interface PokemonInstance {
   // Mega Evolution (Gen 6/7)
   isMega?: boolean;
   megaFormId?: string;
+  megaTurnsLeft?: number;
+  preferMegaForm?: boolean;
   originalFormBeforeMega?: {
     name: string;
     displayName: string;
@@ -419,14 +420,8 @@ export interface GameMission {
   createdBy?: string;
 }
 
-export function formatPokedexId(id?: number, name?: string): string {
-  if (name?.toLowerCase() === 'ghost' || id === 9999 || id === 666 && name?.toLowerCase() === 'ghost') {
-    return '#???';
-  }
-  if (name?.toLowerCase() === 'missingno' || id === 0) {
-    return '#???';
-  }
-  if (!id) return '#???';
+export function formatPokedexId(id?: number): string {
+  if (!id || id <= 0) return '#???';
   return `#${String(id).padStart(3, '0')}`;
 }
 
@@ -445,7 +440,7 @@ export interface Item {
   isRevive?: boolean;
   statBoost?: { stat: keyof StatStages; stages: number };
   incenseType?: PokemonType;
-  incenseSpecial?: 'shiny' | 'pseudo' | 'legendary' | 'ghost_curse' | 'missingno_glitch';
+  incenseSpecial?: 'shiny' | 'pseudo' | 'legendary';
   megaStoneForSpeciesId?: number;
   megaStoneFormId?: string;
 }
@@ -469,6 +464,7 @@ export interface UserSaveData {
   battlesPerRotation?: number;
   teraOrbCharged?: boolean;
   // Battle Pass & Missions
+  battlePassVersion?: string;
   battlePassXp?: number;
   claimedBattlePassTiers?: number[];
   pendingBattlePassEncounters?: PokemonInstance[];

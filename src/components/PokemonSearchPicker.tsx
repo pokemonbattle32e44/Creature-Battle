@@ -13,61 +13,21 @@ interface PokemonSearchPickerProps {
   allowBosses?: boolean;
 }
 
-// Special species (MissingNO. #0, GHOST #9999)
-const SPECIAL_BOSS_SPECIES: NationalPokedexEntry[] = [
-  {
-    id: 9999,
-    name: 'ghost',
-    displayName: 'GHOST',
-    types: ['ghost', 'dark'],
-    isStage1Basic: false,
-    isPseudoLegendary: false,
-    isRestricted: true,
-    isMythical: true,
-    isUltraBeast: false,
-    isParadox: false,
-    minSpawnLevel: 100,
-    gen: 1,
-  },
-  {
-    id: 0,
-    name: 'missingno',
-    displayName: 'MissingNO.',
-    types: ['normal', 'flying'],
-    isStage1Basic: false,
-    isPseudoLegendary: false,
-    isRestricted: true,
-    isMythical: true,
-    isUltraBeast: false,
-    isParadox: false,
-    minSpawnLevel: 100,
-    gen: 1,
-  },
-];
-
 export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
   selectedId,
   onSelect,
   label = 'Selecionar Pokémon',
-  allowBosses = true,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [genFilter, setGenFilter] = useState<number | 'all' | 'special'>('all');
+  const [genFilter, setGenFilter] = useState<number | 'all'>('all');
 
-  // Combined species list: All 1025 Pokémon + Special Bosses
-  const allSpecies = useMemo(() => {
-    if (allowBosses) {
-      return [...SPECIAL_BOSS_SPECIES, ...NATIONAL_POKEDEX_INDEX];
-    }
-    return NATIONAL_POKEDEX_INDEX;
-  }, [allowBosses]);
+  const allSpecies = useMemo(() => NATIONAL_POKEDEX_INDEX, []);
 
   // Current selected metadata
   const currentSelected = useMemo(() => {
     const found = allSpecies.find((p) => p.id === selectedId);
     if (found) return found;
-    // Fallback if ID is in database
     const dbEntry = STARTERS_AND_POKEMON_DATABASE[selectedId];
     if (dbEntry) {
       return {
@@ -89,18 +49,13 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
   const filteredSpecies = useMemo(() => {
     const query = searchTerm.toLowerCase().trim();
     return allSpecies.filter((pkmn) => {
-      if (genFilter === 'special') {
-        if (pkmn.id !== 0 && pkmn.id !== 9999) return false;
-      } else if (genFilter !== 'all') {
-        if (pkmn.gen !== genFilter) return false;
-      }
+      if (genFilter !== 'all' && pkmn.gen !== genFilter) return false;
 
       if (!query) return true;
 
       // Match exact pokedex number
       if (String(pkmn.id) === query) return true;
       if (query.startsWith('#') && String(pkmn.id) === query.slice(1)) return true;
-      if (query === '???' && (pkmn.id === 9999 || pkmn.id === 0 || pkmn.name === 'ghost')) return true;
 
       // Match name or display name
       return (
@@ -116,13 +71,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
     setIsOpen(false);
   };
 
-  const getSprite = (id: number, name: string) => {
-    if (id === 9999 || name === 'ghost') {
-      return 'https://static.wikia.nocookie.net/fcoc-vs-battles/images/a/a2/MissingNo.2.png/revision/latest?cb=20200404195138';
-    }
-    if (id === 0 || name === 'missingno') {
-      return 'https://static.wikia.nocookie.net/fcoc-vs-battles/images/e/e0/MissingNo.1.png/revision/latest?cb=20200404195127';
-    }
+  const getSprite = (id: number) => {
     return `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${id}.png`;
   };
 
@@ -142,7 +91,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-lg bg-slate-950/80 border border-slate-800 flex items-center justify-center p-1 relative overflow-hidden shrink-0">
             <img
-              src={getSprite(currentSelected.id, currentSelected.name)}
+              src={getSprite(currentSelected.id)}
               alt={currentSelected.displayName}
               className="w-full h-full object-contain filter drop-shadow"
               loading="lazy"
@@ -155,7 +104,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-800 text-emerald-400 border border-slate-700">
-                {formatPokedexId(currentSelected.id, currentSelected.name)}
+                {formatPokedexId(currentSelected.id)}
               </span>
               <span className="text-sm font-bold text-white group-hover:text-emerald-400 transition-colors">
                 {currentSelected.displayName}
@@ -215,7 +164,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
                   autoFocus
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
-                  placeholder="Digite número da Pokédex (ex: 25, 150, 666, 9999, 0) ou nome..."
+                  placeholder="Digite número da Pokédex (ex: 25, 150, 666) ou nome..."
                   className="w-full bg-slate-950 border border-slate-700 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                 />
                 {searchTerm && (
@@ -242,19 +191,6 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
                 >
                   Todas (1025)
                 </button>
-                {allowBosses && (
-                  <button
-                    type="button"
-                    onClick={() => setGenFilter('special')}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-[11px] whitespace-nowrap transition-all ${
-                      genFilter === 'special'
-                        ? 'bg-purple-600 text-white'
-                        : 'bg-slate-800 text-purple-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    👾 Especiais (Ghost / MissingNO.)
-                  </button>
-                )}
                 {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((gen) => (
                   <button
                     key={gen}
@@ -302,7 +238,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
                       >
                         <div className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-800/80 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
                           <img
-                            src={getSprite(pkmn.id, pkmn.name)}
+                            src={getSprite(pkmn.id)}
                             alt={pkmn.displayName}
                             className="w-full h-full object-contain filter drop-shadow"
                             loading="lazy"
@@ -314,7 +250,7 @@ export const PokemonSearchPicker: React.FC<PokemonSearchPickerProps> = ({
 
                         <div className="min-w-0 flex-1">
                           <div className="text-[10px] font-mono text-emerald-400 font-bold">
-                            {formatPokedexId(pkmn.id, pkmn.name)}
+                            {formatPokedexId(pkmn.id)}
                           </div>
                           <div className="text-xs font-bold text-white truncate">
                             {pkmn.displayName}

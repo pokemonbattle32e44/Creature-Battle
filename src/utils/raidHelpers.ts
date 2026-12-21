@@ -13,7 +13,7 @@ import { fetchPokemonData } from './apiFetcher';
 import { createPokemonInstance, applyMegaEvolution } from './pokemonCalc';
 import { CLASSIC_SHINY_RATE, applyDynamax, getGigantamaxInfo } from '../data/dynamax';
 
-export const MEGA_SHARDS_REQUIRED = 3;
+export const MEGA_SHARDS_REQUIRED = 10;
 export const RAID_MAX_PLAYERS = 10;
 export const RAID_LOBBY_DURATION_MS = 3 * 60 * 1000; // 3 minutes to invite friends & adjust Team/Box
 
@@ -498,17 +498,53 @@ export function formatRemainingTime(ms: number): string {
 
 export function computeRaidRewards(
   raid: RaidRoom,
-  hasKeyStone: boolean
+  hasKeyStone: boolean,
+  playerTeam: PokemonInstance[] = [],
+  inventory: Record<string, number> = {}
 ): {
   money: number;
   battlePassXp: number;
   primaryShardStoneId: string;
   primaryShardQty: number;
+  bonusShardStoneId?: string;
+  bonusShardQty?: number;
   grantKeyStone: boolean;
 } {
   const allStones = Object.values(MEGA_EVOLUTIONS).map((m) => m.requiredMegaStone);
+  const bossMegas = getMegaConfigsForSpecies(raid.boss.pokedexId);
+  const bossStoneId = bossMegas.length > 0
+    ? bossMegas[Math.floor(Math.random() * bossMegas.length)].requiredMegaStone
+    : undefined;
   const fallbackStone = allStones[Math.floor(Math.random() * allStones.length)];
-  const primaryShardStoneId = raid.rewardMegaStoneId || fallbackStone;
+  const primaryShardStoneId = raid.rewardMegaStoneId || bossStoneId || fallbackStone;
+
+  // Find Mega-capable Pokémon in the player's team (prioritize ones whose stone the player doesn't own yet)
+  const playerMegaStones: string[] = [];
+  for (const pkmn of playerTeam) {
+    if (!pkmn) continue;
+    const megas = getMegaConfigsForSpecies(pkmn.pokedexId);
+    for (const m of megas) {
+      if (!playerMegaStones.includes(m.requiredMegaStone)) {
+        playerMegaStones.push(m.requiredMegaStone);
+      }
+    }
+  }
+  const unownedPlayerStones = playerMegaStones.filter((s) => !(inventory[s] > 0));
+  const candidatePlayerStone =
+    unownedPlayerStones.length > 0
+      ? unownedPlayerStones[Math.floor(Math.random() * unownedPlayerStones.length)]
+      : playerMegaStones.length > 0
+      ? playerMegaStones[Math.floor(Math.random() * playerMegaStones.length)]
+      : undefined;
+
+  let bonusShardStoneId: string | undefined;
+  let bonusShardQty: number | undefined;
+
+  // Boosted bonus shard chance (40%) for the player's own Mega-capable Pokémon (fragments only)
+  if (candidatePlayerStone && Math.random() < 0.4) {
+    bonusShardStoneId = candidatePlayerStone;
+    bonusShardQty = 1;
+  }
 
   const isLegendaryOrMythical = Boolean(raid.boss.isRestricted || raid.boss.isMythical);
   const primaryShardQty = raid.isMegaRaid ? 2 : isLegendaryOrMythical ? 1 : 1;
@@ -520,6 +556,8 @@ export function computeRaidRewards(
     battlePassXp,
     primaryShardStoneId,
     primaryShardQty,
+    bonusShardStoneId,
+    bonusShardQty,
     grantKeyStone: !hasKeyStone,
   };
 }

@@ -1,52 +1,15 @@
 import { PokemonBaseData } from '../types/pokemon';
 
-export const MISSINGNO_SPRITE = 'https://static.wikia.nocookie.net/fcoc-vs-battles/images/e/e0/MissingNo.1.png/revision/latest?cb=20200404195127';
-export const GHOST_FRONT_SPRITE = 'https://static.wikia.nocookie.net/fcoc-vs-battles/images/a/a2/MissingNo.2.png/revision/latest?cb=20200404195138';
-export const GHOST_BACK_SPRITE = 'https://i.postimg.cc/jSyQPmfk/Gemini-Generated-Image-9rp98q9rp98q9rp9.png';
-export const GHOST_SPRITE = GHOST_FRONT_SPRITE;
-
 export function getPokemonSpriteStyle(pkmn?: { pokedexId?: number; id?: number; name?: string; isShiny?: boolean }) {
   if (!pkmn) return {};
-  const id = pkmn.pokedexId ?? pkmn.id;
-  const isGhost = id === 9999 || pkmn.name?.toLowerCase() === 'ghost';
-  const isMissingno = id === 0 || pkmn.name?.toLowerCase() === 'missingno';
-
   if (pkmn.isShiny) {
-    if (isGhost) {
-      return { filter: 'invert(100%) hue-rotate(180deg) drop-shadow(0 0 10px rgba(234, 179, 8, 0.9))' };
-    }
-    if (isMissingno) {
-      return { filter: 'invert(80%) hue-rotate(180deg) drop-shadow(0 0 10px rgba(234, 179, 8, 0.9))' };
-    }
     return { filter: 'drop-shadow(0 0 8px rgba(234, 179, 8, 0.7))' };
   }
   return {};
 }
 
 // High quality sprite builder helpers using official PokeAPI / Showdown CDN
-export function getSpriteUrls(id: number, name: string, isShiny: boolean = false) {
-  if (id === 0 || name?.toLowerCase() === 'missingno') {
-    const missingnoFront = MISSINGNO_SPRITE;
-    return {
-      front: missingnoFront,
-      back: missingnoFront,
-      animatedFront: missingnoFront,
-      animatedBack: missingnoFront,
-      artwork: missingnoFront,
-    };
-  }
-  if (id === 9999 || name?.toLowerCase() === 'ghost') {
-    const ghostFront = GHOST_FRONT_SPRITE;
-    const ghostBack = GHOST_BACK_SPRITE;
-    return {
-      front: ghostFront,
-      back: ghostBack,
-      animatedFront: ghostFront,
-      animatedBack: ghostBack,
-      artwork: ghostFront,
-    };
-  }
-  const cleanName = name.toLowerCase().replace(/[^a-z0-9]/g, '');
+export function getSpriteUrls(id: number, _name: string, isShiny: boolean = false) {
   const shinyPath = isShiny ? 'shiny/' : '';
   return {
     front: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${shinyPath}${id}.png`,
@@ -58,52 +21,6 @@ export function getSpriteUrls(id: number, name: string, isShiny: boolean = false
 }
 
 export const STARTERS_AND_POKEMON_DATABASE: Record<number, PokemonBaseData> = {
-  // Glitch MissingNO.
-  0: {
-    id: 0,
-    name: 'missingno',
-    displayName: 'MissingNO.',
-    types: ['normal', 'flying'],
-    baseStats: { hp: 178, atk: 136, def: 11, spAtk: 6, spDef: 6, spd: 29 },
-    sprites: {
-      front: MISSINGNO_SPRITE,
-      animatedFront: MISSINGNO_SPRITE,
-      back: MISSINGNO_SPRITE,
-      artwork: MISSINGNO_SPRITE,
-    },
-    abilities: ['Glitch', 'Invincible'],
-    isStage1Basic: false,
-    isRestricted: true,
-    isFinalEvolution: true,
-    levelUpMoves: [],
-    learnableTms: [],
-    baseExp: 255,
-    catchRate: 0,
-  },
-
-  // Boss GHOST (#???, id: 9999)
-  9999: {
-    id: 9999,
-    name: 'ghost',
-    displayName: 'GHOST',
-    types: ['ghost', 'dark'],
-    baseStats: { hp: 160, atk: 150, def: 100, spAtk: 160, spDef: 120, spd: 140 },
-    sprites: {
-      front: GHOST_FRONT_SPRITE,
-      animatedFront: GHOST_FRONT_SPRITE,
-      back: GHOST_BACK_SPRITE,
-      animatedBack: GHOST_BACK_SPRITE,
-      artwork: GHOST_FRONT_SPRITE,
-    },
-    abilities: ['Curse', 'Ghostly Terror', 'Soul Steal'],
-    isStage1Basic: false,
-    isRestricted: true,
-    isFinalEvolution: true,
-    levelUpMoves: [],
-    learnableTms: [],
-    baseExp: 300,
-    catchRate: 10,
-  },
 
   // Official #666 Vivillon
   666: {

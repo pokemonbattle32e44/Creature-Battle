@@ -36,6 +36,7 @@ import {
   fetchUserFromCloud,
   createRaidRoom,
   updateRaidRoom,
+  deleteRaidRoom,
   subscribeOpenRaids,
   subscribeRaidRoom,
   subscribeRaidInvites,
@@ -66,7 +67,7 @@ import {
 import { getMove } from '../data/movesData';
 import { ITEMS_DATABASE } from '../data/itemsData';
 import { TYPE_COLORS, TYPE_NAMES_PT } from '../data/typeChart';
-import { calculateDamage, applyMegaEvolution } from '../utils/pokemonCalc';
+import { calculateDamage, applyMegaEvolution, revertMegaEvolution, MEGA_DURATION_TURNS } from '../utils/pokemonCalc';
 import { getAvailableMegaEvolution } from '../data/megaEvolutions';
 import { applyDynamax, revertDynamax, getMaxMoveMeta, applyMaxMoveStatBonus } from '../data/dynamax';
 import { DynamaxOverlay } from './DynamaxOverlay';
@@ -161,6 +162,8 @@ export const RaidView: React.FC<RaidViewProps> = ({
     xp: number;
     stoneName: string;
     shardQty: number;
+    bonusShardName?: string;
+    bonusShardQty?: number;
     gotKeyStone: boolean;
   } | null>(null);
 
@@ -229,22 +232,29 @@ export const RaidView: React.FC<RaidViewProps> = ({
 
     const grantRewards = async () => {
       const hasKeyStone = (userInventory['key_stone'] || 0) > 0;
-      const rew = computeRaidRewards(raidRoom, hasKeyStone);
+      const rew = computeRaidRewards(raidRoom, hasKeyStone, myParticipant.team || playerTeam, userInventory);
       const shardKey = getMegaShardKey(rew.primaryShardStoneId);
       const nextInv: Record<string, number> = {
         ...userInventory,
         [shardKey]: (userInventory[shardKey] || 0) + rew.primaryShardQty,
       };
+      if (rew.bonusShardStoneId && rew.bonusShardQty) {
+        const bKey = getMegaShardKey(rew.bonusShardStoneId);
+        nextInv[bKey] = (nextInv[bKey] || 0) + rew.bonusShardQty;
+      }
       if (rew.grantKeyStone) {
         nextInv['key_stone'] = 1;
       }
 
       const stoneItem = ITEMS_DATABASE[rew.primaryShardStoneId];
+      const bonusShardItem = rew.bonusShardStoneId ? ITEMS_DATABASE[rew.bonusShardStoneId] : undefined;
       setRewardSummary({
         money: rew.money,
         xp: rew.battlePassXp,
         stoneName: stoneItem?.name || rew.primaryShardStoneId,
         shardQty: rew.primaryShardQty,
+        bonusShardName: bonusShardItem?.name || rew.bonusShardStoneId,
+        bonusShardQty: rew.bonusShardQty,
         gotKeyStone: rew.grantKeyStone,
       });
 
@@ -340,13 +350,22 @@ export const RaidView: React.FC<RaidViewProps> = ({
   }, [raidRoom?.participants, myUid, playerFainting]);
 
   const makeParticipantSnapshot = (teamSrc: PokemonInstance[]): RaidParticipant => {
-    const healedClone = teamSrc.slice(0, 6).map((p) => ({
+    const healedClone: PokemonInstance[] = teamSrc.slice(0, 6).map((p) => ({
       ...p,
       currentHp: Math.max(1, p.maxHp),
       status: 'none' as const,
       isMega: false,
       megaFormId: undefined,
+      megaTurnsLeft: undefined,
     }));
+    let megaUsed = false;
+    if (healedClone[0]?.preferMegaForm && !healedClone[0].isDynamax) {
+      const availMega = getAvailableMegaEvolution(healedClone[0].pokedexId, healedClone[0].heldItem, userInventory);
+      if (availMega) {
+        healedClone[0] = applyMegaEvolution(healedClone[0], availMega);
+        megaUsed = true;
+      }
+    }
     return {
       uid: myUid,
       nickname: userCloudProfile.nickname || 'Treinador',
@@ -356,6 +375,7 @@ export const RaidView: React.FC<RaidViewProps> = ({
       ready: false,
       pendingAction: null,
       defeated: false,
+      megaUsed,
       damageDealt: 0,
       captured: false,
       rewardsClaimed: false,
@@ -581,10 +601,14 @@ export const RaidView: React.FC<RaidViewProps> = ({
     soundEngine.playClick();
     try {
       if (isHost && raidRoom.status === 'lobby') {
-        await updateRaidRoom(raidRoom.id, {
-          status: 'cancelled',
-          logs: [...raidRoom.logs, `❌ O líder ${userCloudProfile.nickname} cancelou a sala. (O Pokémon sorteado permanece travado até você concluir uma reide.)`],
-        });
+        await deleteRaidRoom(raidRoom.id);
+      } else if (
+        raidRoom.status === 'finished' ||
+        (raidRoom.status === 'capture' &&
+          (raidRoom.participantOrder.length <= 1 ||
+            (isHost && raidRoom.participantOrder.every((u) => raidRoom.participants[u]?.rewardsClaimed))))
+      ) {
+        await deleteRaidRoom(raidRoom.id);
       } else if (raidRoom.status === 'lobby') {
         const nextOrder = raidRoom.participantOrder.filter((u) => u !== myUid);
         const nextParts = { ...raidRoom.participants };
@@ -941,20 +965,32 @@ export const RaidView: React.FC<RaidViewProps> = ({
         }
       }
 
-      // End-of-turn Dynamax countdown & clear Max Guard
+      // End-of-turn Dynamax & Mega countdown & clear Max Guard
       for (const uid of roomSnapshot.participantOrder) {
         const p = participants[uid];
         if (!p) continue;
-        const active = p.team[p.activeIndex];
+        let active = p.team[p.activeIndex];
         if (!active) continue;
         active.protected = false;
         if (active.isDynamax) {
           const nextTurns = (active.dynamaxTurnsLeft ?? 1) - 1;
           if (nextTurns <= 0) {
-            p.team[p.activeIndex] = revertDynamax(active);
+            active = revertDynamax(active);
+            p.team[p.activeIndex] = active;
             newLogs.push(`☁️ A energia Dynamax de ${active.displayName} (${p.nickname}) acabou!`);
           } else {
             active.dynamaxTurnsLeft = nextTurns;
+          }
+        }
+        if (active.isMega) {
+          const nextMegaTurns = (active.megaTurnsLeft ?? MEGA_DURATION_TURNS) - 1;
+          if (nextMegaTurns <= 0) {
+            const oldName = active.displayName;
+            active = revertMegaEvolution(active);
+            p.team[p.activeIndex] = active;
+            newLogs.push(`⚡ A Mega Evolução de ${oldName} (${p.nickname}) terminou!`);
+          } else {
+            active.megaTurnsLeft = nextMegaTurns;
           }
         }
       }
@@ -968,9 +1004,13 @@ export const RaidView: React.FC<RaidViewProps> = ({
           boss: { ...boss, currentHp: bossCurrentHp },
           participants,
           status: 'finished',
-          logs: newLogs.slice(-24),
+          logs: newLogs.slice(-8),
           lastBossAction,
         });
+        // Auto-delete finished raid doc shortly after everyone sees the result
+        setTimeout(() => {
+          deleteRaidRoom(roomSnapshot.id).catch(() => {});
+        }, 8000);
         return;
       }
 
@@ -983,7 +1023,7 @@ export const RaidView: React.FC<RaidViewProps> = ({
         participants,
         phase: 'players_turn',
         turn: nextTurn,
-        logs: newLogs.slice(-24),
+        logs: newLogs.slice(-8),
         lastBossAction,
       });
     } finally {
@@ -1891,7 +1931,11 @@ export const RaidView: React.FC<RaidViewProps> = ({
                     <div className="bg-slate-950/85 border border-slate-800 rounded-xl p-2.5 min-w-[160px]">
                       <div className="text-xs font-black text-white flex items-center gap-1.5 flex-wrap">
                         {myActivePokemon.displayName}
-                        {myActivePokemon.isMega && <span className="text-[9px] bg-pink-500/30 text-pink-200 px-1.5 rounded">MEGA</span>}
+                        {myActivePokemon.isMega && (
+                          <span className="text-[9px] bg-pink-500/30 text-pink-200 px-1.5 rounded">
+                            MEGA {myActivePokemon.megaTurnsLeft ?? MEGA_DURATION_TURNS}T
+                          </span>
+                        )}
                         {myActivePokemon.isDynamax && (
                           <span className="text-[9px] bg-rose-500/40 text-rose-100 px-1.5 rounded">
                             {myActivePokemon.isGigantamax ? 'G-MAX' : 'D-MAX'} {myActivePokemon.dynamaxTurnsLeft}T
@@ -2101,23 +2145,32 @@ export const RaidView: React.FC<RaidViewProps> = ({
                 </div>
 
                 {rewardSummary && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-                    <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
-                      <div className="text-[10px] text-slate-400">Pokédólares</div>
-                      <div className="font-mono font-black text-amber-400">+₽{rewardSummary.money}</div>
+                  <div className="space-y-2 text-center text-xs">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
+                        <div className="text-[10px] text-slate-400">Pokédólares</div>
+                        <div className="font-mono font-black text-amber-400">+₽{rewardSummary.money}</div>
+                      </div>
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
+                        <div className="text-[10px] text-slate-400">XP do Passe</div>
+                        <div className="font-mono font-black text-yellow-300">+{rewardSummary.xp} XP</div>
+                      </div>
+                      <div className="bg-slate-950/80 border border-fuchsia-500/40 rounded-xl p-2">
+                        <div className="text-[10px] text-fuchsia-300">Fragmento Mega</div>
+                        <div className="font-black text-white">+{rewardSummary.shardQty}x {rewardSummary.stoneName}</div>
+                      </div>
+                      <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
+                        <div className="text-[10px] text-slate-400">Cooldown</div>
+                        <div className="font-mono font-black text-sky-300">{raidRoom.cooldownMinutes} min</div>
+                      </div>
                     </div>
-                    <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
-                      <div className="text-[10px] text-slate-400">XP do Passe</div>
-                      <div className="font-mono font-black text-yellow-300">+{rewardSummary.xp} XP</div>
-                    </div>
-                    <div className="bg-slate-950/80 border border-fuchsia-500/40 rounded-xl p-2">
-                      <div className="text-[10px] text-fuchsia-300">Fragmento Mega</div>
-                      <div className="font-black text-white">+{rewardSummary.shardQty}x {rewardSummary.stoneName}</div>
-                    </div>
-                    <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-2">
-                      <div className="text-[10px] text-slate-400">Cooldown</div>
-                      <div className="font-mono font-black text-sky-300">{raidRoom.cooldownMinutes} min</div>
-                    </div>
+                    {rewardSummary.bonusShardName && rewardSummary.bonusShardQty && (
+                      <div className="flex flex-wrap justify-center gap-2">
+                        <div className="bg-purple-950/60 border border-purple-400/50 rounded-xl px-3 py-1.5 font-bold text-purple-200">
+                          ✨ Bônus do seu time: +{rewardSummary.bonusShardQty}x Fragmento de {rewardSummary.bonusShardName}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
